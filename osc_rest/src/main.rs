@@ -1,0 +1,36 @@
+use osc_rest::{
+    api::{auth, tenant},
+    middleware::audit,
+};
+use sqlx::postgres::PgPoolOptions;
+use std::{env, error::Error, net::SocketAddr};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn Error>> {
+    let pool = PgPoolOptions::new().connect_lazy(&env::var("DATABASE_URL")?)?;
+    let jwt = env::var("JWT_SECRET")?;
+    let hosts = env::var("HRIS_ALLOWED_HOSTS").unwrap_or_default();
+    let app = auth::router(pool.clone(), &jwt, &hosts)?
+        .merge(tenant::router(pool.clone(), &jwt)?)
+        .layer(axum::middleware::from_fn_with_state(
+            audit::AuditState::new(pool.clone(), &jwt)?,
+            audit::intercept,
+        ));
+    let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await?;
+    let rotation_pool = match env::var("CM03_ROTATION_DATABASE_URL") {
+        Ok(url) => PgPoolOptions::new().max_connections(1).connect_lazy(&url)?,
+        Err(_) => pool.clone(),
+    };
+    let server = env::var("CM03_SERVER_ID")
+        .ok()
+        .map(|s| s.parse())
+        .transpose()?;
+    tokio::spawn(osc_rest::domain::audit::interceptor::run(pool));
+    tokio::spawn(osc_rest::service::log_rotator::run(rotation_pool, server));
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
+    Ok(())
+}
