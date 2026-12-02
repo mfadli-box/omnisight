@@ -14,6 +14,7 @@ Middleware mewajibkan klaim `permissions` dan memeriksa izin token terhadap matr
 
 ## Status Verifikasi
 
-- `passed` — Tiga uji unit Rust lulus.
+- `passed` — `cargo check` dan `cargo build --locked` untuk `osc_rest`. Kompilator memberi peringatan bahwa field `TokenExpiry.0` belum dibaca.
+- `passed` — `osc_docs/test_flows/CM02-F.py`, dua uji HTTP.
+- `passed` — `cargo test --locked --manifest-path osc_rest/Cargo.toml --test cm02_context -- --ignored`, satu uji integrasi.
 - `passed` — Uji integrasi `cm02_context` lulus pada PostgreSQL 18.7 sementara dengan skema proyek. Uji mencakup akses perusahaan dan area yang sah, penolakan lintas perusahaan, area tanpa akses, pencabutan keanggotaan, izin efektif, serta klaim izin terbatas atau hilang.
-- `not run` — Berkas `osc_docs/test_flows/CM02-F.py` belum tersedia.

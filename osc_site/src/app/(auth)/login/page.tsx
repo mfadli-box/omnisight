@@ -20,6 +20,8 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const { register, watch, setValue, resetField, handleSubmit, formState: { isSubmitting, errors } } =
     useForm<Login>({ resolver: zodResolver(loginSchema), defaultValues: { company_id: "", username: "", password: "" } });
+  const [localLogout, setLocalLogout] = useState(false);
+  useEffect(() => { setLocalLogout(new URLSearchParams(window.location.search).get("logout") === "local"); }, []);
   const companyId = watch("company_id");
   const company = companies.find(c => c.id === companyId) ?? null;
   useEffect(() => {
@@ -42,6 +44,7 @@ export default function LoginPage() {
     <section className="panel w-full max-w-md shadow-sm">
       <p className="mb-5 font-semibold text-teal-800">OmniSight</p>
       <h1 className="mb-6 text-2xl font-semibold">{success ? "Berhasil masuk" : "Masuk"}</h1>
+      {localLogout && <p role="status">Anda telah keluar dari perangkat ini. Pencabutan sesi server belum terkonfirmasi.</p>}
       {success ? <div className="space-y-4">
         <p>Perusahaan aktif · {success.label}</p>
         <a className="text-teal-800 underline" href="/cm/audit-trail">Buka Audit Trail</a>

@@ -28,7 +28,7 @@ server.on("upgrade", (request, socket, head) => {
   }
   const reject = status => socket.end("HTTP/1.1 " + status + "\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
   const pam = request.url === "/api/v1/pam/ssh/tunnel";
-  if (request.method !== "GET" || (!pam && !/^\/api\/v1\/containers\/[a-f0-9]{64}\/(exec|logs)$/.test(request.url))) {
+  if (request.method !== "GET" || (!pam && request.url !== "/api/v1/agents/status" && !/^\/api\/v1\/containers\/[a-f0-9]{64}\/(exec|logs)$/.test(request.url))) {
     return reject("404 Not Found");
   }
   if (request.headers.origin !== origin) return reject("403 Forbidden");

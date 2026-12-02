@@ -1,0 +1,11 @@
+[Unit]
+Description=Check OmniSight host application logs every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00 UTC
+Persistent=true
+AccuracySec=1s
+Unit=omnisight-logrotate.service
+
+[Install]
+WantedBy=timers.target

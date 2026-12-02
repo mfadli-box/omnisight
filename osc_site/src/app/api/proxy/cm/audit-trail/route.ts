@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { auditResponse } from "@/validations/audit.schema";
 
 export const dynamic = "force-dynamic";
@@ -13,8 +14,14 @@ export async function GET(request: NextRequest) {
   try {
     const url = new URL("/api/v1/cm/audit-trail", process.env.INTERNAL_API_URL);
     url.searchParams.set("actions", "CREATE,UPDATE,DELETE");
+    const headers = new Headers({ Authorization: `Bearer ${session}` });
+    for (const name of ["X-Company-ID", "X-Area-ID"]) {
+      const value = request.headers.get(name);
+      if (value && !z.string().uuid().safeParse(value).success) return reply({}, 400);
+      if (value) headers.set(name, value);
+    }
     const response = await fetch(url, {
-      headers: { Authorization: `Bearer ${session}` },
+      headers,
       cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20000),
     });
     if (!response.ok) return reply({}, [401, 403].includes(response.status) ? response.status : 503);

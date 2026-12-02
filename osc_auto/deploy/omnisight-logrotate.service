@@ -1,0 +1,14 @@
+[Unit]
+Description=Rotate OmniSight host application logs
+Documentation=man:logrotate(8)
+
+[Service]
+Type=oneshot
+Environment=TZ=UTC
+ExecStart=/usr/local/bin/omnisight-agent --rotate-logs
+StateDirectory=omnisight
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/log/omnisight /var/lib/omnisight
+ProtectHome=true
+PrivateTmp=true

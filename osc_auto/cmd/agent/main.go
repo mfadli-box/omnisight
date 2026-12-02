@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"omnisight/osc_auto/internal/config"
+	"omnisight/osc_auto/internal/logrotator"
 	"omnisight/osc_auto/src/collector"
 )
 
@@ -57,6 +58,13 @@ func run(ctx context.Context) error {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	if len(os.Args) == 2 && os.Args[1] == "--rotate-logs" {
+		if err := logrotator.Run(ctx); err != nil {
+			log.Printf("log rotation failed: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := runService(ctx); err != nil {
 		log.Printf("agent stopped: %v", err)
 		os.Exit(1)

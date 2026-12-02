@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ColumnDef, flexRender, getCoreRowModel, getPaginationRowModel, useReactTable } from "@tanstack/react-table";
+import { useTenant } from "@/context/TenantContext";
 import { loadAudit } from "@/services/audit";
 import { auditActions, type AuditRow } from "@/validations/audit.schema";
 
@@ -25,11 +26,18 @@ function exportRows(rows: AuditRow[]) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function comparableJson(value: unknown) {
+  return JSON.stringify(value, (_key, item) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) return item;
+    return Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]]));
+  });
+}
+
 function Inspection({ row, close }: { row: AuditRow; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
   const keys = Object.keys({ ...row.old_values, ...row.new_values }).sort();
-  const changed = keys.filter(key => JSON.stringify(row.old_values?.[key]) !== JSON.stringify(row.new_values?.[key]));
+  const changed = keys.filter(key => comparableJson(row.old_values?.[key]) !== comparableJson(row.new_values?.[key]));
   return <dialog ref={dialog} onClose={close} aria-labelledby="inspection-title"
     className="max-h-[85vh] w-[min(54rem,94vw)] overflow-auto rounded-xl p-5 backdrop:bg-slate-900/50">
     <header className="mb-4 flex items-center justify-between gap-2">
@@ -55,6 +63,7 @@ const columns: ColumnDef<AuditRow>[] = [
 ];
 
 export default function AuditExplorer() {
+  const { data: tenant } = useTenant();
   const [rows, setRows] = useState<AuditRow[]>([]);
   const [status, setStatus] = useState("loading");
   const [attempt, setAttempt] = useState(0);
@@ -67,13 +76,13 @@ export default function AuditExplorer() {
   useEffect(() => {
     const controller = new AbortController();
     setStatus("loading");
-    loadAudit(controller.signal).then(data => {
+    loadAudit(controller.signal, tenant?.scope ?? null).then(data => {
       if (controller.signal.aborted) return;
       setRows(data.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)));
       setStatus("ready");
     }).catch(error => { if (!controller.signal.aborted) setStatus(error.message); });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, tenant]);
   const filtered = useMemo(() => rows.filter(row => {
     const time = new Date(row.created_at);
     const day = [time.getFullYear(), String(time.getMonth() + 1).padStart(2, "0"), String(time.getDate()).padStart(2, "0")].join("-");
