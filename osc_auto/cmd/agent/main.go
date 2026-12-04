@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"omnisight/osc_auto/internal/config"
+	"omnisight/osc_auto/internal/docker"
 	"omnisight/osc_auto/internal/logrotator"
+	"omnisight/osc_auto/internal/terminal"
 	"omnisight/osc_auto/internal/worklog"
 	"omnisight/osc_auto/src/collector"
 )
@@ -41,6 +43,23 @@ func run(ctx context.Context) error {
 		go workLogs.Run(ctx, func(err error) { log.Printf("work log cycle failed: %v", err) })
 	}
 	sender := collector.Sender{Endpoint: endpoint, AgentID: identity.AgentID, Secret: []byte(identity.AgentToken), Tenant: poller}
+	if relayURL := os.Getenv("OMNISIGHT_TERMINAL_RELAY_URL"); relayURL != "" {
+		relay := &terminal.Relay{Endpoint: relayURL, AgentID: identity.AgentID, Token: identity.AgentToken}
+		go func() {
+			if err := relay.Run(ctx, func(err error) { log.Printf("terminal relay: %v", err) }); err != nil {
+				log.Printf("terminal relay stopped: %v", err)
+			}
+		}()
+	}
+	if incidentURL := os.Getenv("OMNISIGHT_DOCKER_INCIDENT_URL"); incidentURL != "" {
+		monitor := &docker.Monitor{AgentID: identity.AgentID, Secret: []byte(identity.AgentToken),
+			IncidentURL: incidentURL, MetricsURL: os.Getenv("OMNISIGHT_DOCKER_METRICS_URL")}
+		go func() {
+			if err := monitor.Run(ctx, func(err error) { log.Printf("Docker monitor: %v", err) }); err != nil {
+				log.Printf("Docker monitor stopped: %v", err)
+			}
+		}()
+	}
 	collectAndSend := func() {
 		requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()

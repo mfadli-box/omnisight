@@ -8,7 +8,7 @@ export type Scope = z.infer<typeof scopeSchema>;
 export const profileSchema = z.object({
   full_name: label, email: label, role_name: label, is_mfa_active: z.boolean(),
   active_company_id: id, active_area_id: id.nullable(),
-  permissions: z.array(z.object({ sub_module_code: z.string(), can_read: z.boolean() })),
+  permissions: z.array(z.object({ sub_module_code: z.string(), can_read: z.boolean(), can_execute: z.boolean().optional() })),
 });
 export const companiesSchema = z.array(z.object({ company_id: id, company_name: label }));
 export const areasSchema = z.array(z.object({ area_id: id, area_name: label }));
