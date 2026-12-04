@@ -17,5 +17,6 @@ GRANT USAGE ON SCHEMA public TO omnisight_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO omnisight_app;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO omnisight_app;
 \i /opt/omnisight/init/P1-FIX.sql
+\i /opt/omnisight/init/P2-FIX.sql
 SQL
 )

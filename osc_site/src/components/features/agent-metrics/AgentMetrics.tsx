@@ -79,12 +79,12 @@ function CompanyMetrics({ companyId }: { companyId: string }) {
   const latest = history.at(-1);
   const agents = useMemo(() => latest?.agents ?? [], [latest]);
   const table = useReactTable({ data: agents, columns, getCoreRowModel: getCoreRowModel() });
-  const options = agents.map(agent => ({ id: agent.host, label: displayHost(agent.host) }));
+  const options = agents.map(agent => ({ id: agent.server_id, label: displayHost(agent.host) }));
   const selected = options.find(option => option.id === host) ?? options[0];
   const points = history.map(snapshot => {
-    const agent = snapshot.agents.find(item => item.host === selected?.id);
-    return { time: snapshot.time, ...(agent?.online && agent.status !== "OFFLINE" ? agent : {}) };
-  });
+    const agent = snapshot.agents.find(item => item.server_id === selected?.id);
+    return { time: agent?.sample_at ? Date.parse(agent.sample_at) : snapshot.time, ...(agent?.online && agent.status !== "OFFLINE" ? agent : {}) };
+  }).filter((point, index, samples) => index === samples.length - 1 || point.time !== samples[index + 1].time);
   const current = points.at(-1);
 
   return <>

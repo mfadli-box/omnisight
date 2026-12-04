@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 import psycopg
@@ -24,7 +25,8 @@ SUITES = [
 ]
 
 
-def main():
+@contextmanager
+def qa_database():
     container = "omnisight-phase1-qa-" + uuid.uuid4().hex[:10]
     password = secrets.token_urlsafe(32)
     app_password = secrets.token_urlsafe(32)
@@ -33,6 +35,7 @@ def main():
     mounts = [
         (init / "00_bootstrap.sh", "/docker-entrypoint-initdb.d/00_bootstrap.sh"),
         (init / "P1-FIX.sql", "/opt/omnisight/init/P1-FIX.sql"),
+        (init / "P2-FIX.sql", "/opt/omnisight/init/P2-FIX.sql"),
         (ROOT / "osc_base/migrations/20261204_dat_area_rls.sql", "/opt/omnisight/init/20261204_dat_area_rls.sql"),
         *[(init / filename, f"/opt/omnisight/init/{filename}")
           for filename in ("01_dat.sql", "02_tsx.sql", "03_log.sql")],
@@ -60,10 +63,15 @@ def main():
         env = dict(os.environ, CM01_TEST_DATABASE_URL=dsn, CM01_DISPOSABLE_DATABASE="yes",
                    CM01_TEST_API_DATABASE_URL=f"postgresql://omnisight_app:{app_password}@{endpoint}/postgres",
                    PAM_ENCRYPTION_KEY=base64.b64encode(secrets.token_bytes(32)).decode())
-        return max(subprocess.run([sys.executable, str(ROOT / "osc_docs" / suite)], env=env).returncode
-                   for suite in SUITES)
+        yield env
     finally:
         subprocess.run(["docker", "stop", container], stdout=subprocess.DEVNULL, check=True)
+
+
+def main():
+    with qa_database() as env:
+        return max(subprocess.run([sys.executable, str(ROOT / "osc_docs" / suite)], env=env).returncode
+                   for suite in SUITES)
 
 
 if __name__ == "__main__":

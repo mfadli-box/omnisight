@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { trustedOrigin } from "@/services/origin";
 import { inventorySchema, pruneRequest, pruneResult } from "@/validations/container-images.schema";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +10,7 @@ const empty = (status: number) => new NextResponse(null, { status, headers });
 async function handle(request: NextRequest, { params }: { params: Promise<{ parts?: string[] }> }) {
   const write = request.method === "POST";
   if (((await params).parts ?? []).join("/") !== (write ? "prune" : "")) return empty(404);
-  if (write && request.headers.get("origin") !== (process.env.APP_ORIGIN || request.nextUrl.origin)) return empty(403);
+  if (write && !trustedOrigin(request)) return empty(403);
   const token = request.cookies.get("omnisight_session")?.value;
   if (!token) return empty(401);
   const company = z.guid().safeParse(request.headers.get("X-Company-ID"));

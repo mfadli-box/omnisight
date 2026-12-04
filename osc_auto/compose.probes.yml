@@ -1,0 +1,12 @@
+services:
+  osc_auto:
+    environment:
+      OMNISIGHT_PROBE_TARGETS_FILE: /app/probe-targets.json
+      OMNISIGHT_PROBE_REPORT_URL: http://127.0.0.1:36664/api/v1/agent/probe-report
+    volumes:
+      - type: bind
+        source: ${COMPOSE_AGENT_PROBE_TARGETS_FILE:?Set a local probe target JSON file}
+        target: /app/probe-targets.json
+        read_only: true
+        bind:
+          create_host_path: false

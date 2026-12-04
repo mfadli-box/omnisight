@@ -22,7 +22,7 @@ const PERIOD: Duration = Duration::from_secs(5);
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 // Rustls memverifikasi sertifikat sebelum reqwest menyediakan DER sertifikat peer.
-fn expiry_days(cert: &[u8], now: Duration) -> Option<i32> {
+pub(crate) fn certificate_expiry(cert: &[u8]) -> Option<Duration> {
     fn sequence(input: &[u8]) -> Option<SliceReader<'_>> {
         let value = AnyRef::from_der(input).ok()?;
         use der::Tagged;
@@ -49,7 +49,11 @@ fn expiry_days(cert: &[u8], now: Duration) -> Option<i32> {
             .to_unix_duration(),
         _ => return None,
     };
-    let seconds = end.as_secs() as i64 - now.as_secs() as i64;
+    Some(end)
+}
+
+fn expiry_days(cert: &[u8], now: Duration) -> Option<i32> {
+    let seconds = certificate_expiry(cert)?.as_secs() as i64 - now.as_secs() as i64;
     i32::try_from(seconds.div_euclid(86400)).ok()
 }
 
@@ -158,7 +162,7 @@ async fn probe(
 }
 
 const DUE: &str = "FROM dat_uptime_target t LEFT JOIN trx_uptime_status s USING(target_id)
-    WHERE t.is_active AND t.target_type IN ('HTTP','HTTPS','TCP','ICMP_PING')
+    WHERE t.is_active AND t.probe_server_id IS NULL AND t.target_type IN ('HTTP','HTTPS','TCP','ICMP_PING')
     AND (s.last_check_at IS NULL OR s.last_check_at <= now() - make_interval(secs => greatest(t.check_interval_s,1)))";
 
 async fn check(db: &PgPool, id: Uuid, allowed: &HashSet<String>) -> Result<(), sqlx::Error> {
@@ -198,11 +202,12 @@ async fn check(db: &PgPool, id: Uuid, allowed: &HashSet<String>) -> Result<(), s
     let timed_out = result.is_err();
     let obs = result.ok().flatten().unwrap_or_default();
     let latency = start.elapsed().as_millis().min(i32::MAX as u128) as i32;
-    record(tx, &target, &obs, latency, timed_out).await
+    record(&mut tx, &target, &obs, latency, timed_out).await?;
+    tx.commit().await
 }
 
 async fn record(
-    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     target: &sqlx::postgres::PgRow,
     obs: &Observation,
     latency: i32,
@@ -223,11 +228,11 @@ async fn record(
     sqlx::query("INSERT INTO trx_uptime_status(target_id,is_up,latency_ms,http_status_code,ssl_days_remaining,last_check_at)
         VALUES ($1,$2,$3,$4,$5,now()) ON CONFLICT(target_id) DO UPDATE SET is_up=excluded.is_up,
         latency_ms=excluded.latency_ms,http_status_code=excluded.http_status_code,ssl_days_remaining=excluded.ssl_days_remaining,last_check_at=excluded.last_check_at")
-        .bind(id).bind(obs.available).bind(latency).bind(obs.http_status).bind(obs.ssl_days).execute(&mut *tx).await?;
+        .bind(id).bind(obs.available).bind(latency).bind(obs.http_status).bind(obs.ssl_days).execute(&mut **tx).await?;
     sqlx::query("INSERT INTO trx_uptime_history(target_id,is_up,latency_ms,response_summary) VALUES ($1,$2,$3,$4)")
-        .bind(id).bind(obs.available).bind(latency).bind(alert.unwrap_or(status)).execute(&mut *tx).await?;
+        .bind(id).bind(obs.available).bind(latency).bind(alert.unwrap_or(status)).execute(&mut **tx).await?;
     sqlx::query("INSERT INTO log_uptime_check(target_id,check_type,status,response_time_ms,http_status_code,ssl_days_remaining)
-        VALUES ($1,$2,$3,$4,$5,$6)").bind(id).bind(kind).bind(status).bind(latency).bind(obs.http_status).bind(obs.ssl_days).execute(&mut *tx).await?;
+        VALUES ($1,$2,$3,$4,$5,$6)").bind(id).bind(kind).bind(status).bind(latency).bind(obs.http_status).bind(obs.ssl_days).execute(&mut **tx).await?;
     // Setiap probe gagal mewakili satu interval downtime. Pertahankan estimasi
     // sebelumnya jika operator mengubah interval pada hari yang sama.
     let downtime = if obs.available {
@@ -241,17 +246,61 @@ async fn record(
         AND checked_at < ((date_trunc('day',now() AT TIME ZONE 'UTC') + interval '1 day') AT TIME ZONE 'UTC')
         ON CONFLICT(summary_date,target_id) DO UPDATE SET availability_pct=excluded.availability_pct,
         avg_latency_ms=excluded.avg_latency_ms,total_downtime_s=least(86400,d.total_downtime_s+excluded.total_downtime_s)")
-        .bind(id).bind(downtime).execute(&mut *tx).await?;
+        .bind(id).bind(downtime).execute(&mut **tx).await?;
     if let Some(level) = alert {
         if Some(level) != target.get::<Option<&str>, _>("previous_summary") {
             let event = serde_json::json!({"target_id":id,"severity":level,"ssl_days_remaining":obs.ssl_days});
             sqlx::query("SELECT pg_notify('mn02_ssl_expiry',$1)")
                 .bind(event.to_string())
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
         }
     }
-    tx.commit().await
+    Ok(())
+}
+
+pub(crate) async fn record_agent_probe(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    company: Uuid,
+    server: Uuid,
+    result: &crate::api::agent_reports::ProbeResult,
+) -> Result<bool, sqlx::Error> {
+    let target = sqlx::query("SELECT t.*,
+        (SELECT h.response_summary FROM trx_uptime_history h WHERE h.target_id=t.target_id
+         ORDER BY h.checked_at DESC LIMIT 1) AS previous_summary
+        FROM dat_uptime_target t
+        WHERE t.target_id=$1 AND t.company_id=$2 AND t.probe_server_id=$3 AND t.is_active FOR UPDATE OF t")
+        .bind(result.target_id).bind(company).bind(server)
+        .fetch_optional(&mut **tx).await?;
+    let Some(target) = target else {
+        return Ok(false);
+    };
+    // Baca status kembali setelah memperoleh lock bila laporan tiba bersamaan.
+    let stale: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM trx_uptime_status
+        WHERE target_id=$1 AND last_check_at >= to_timestamp($2))",
+    )
+    .bind(result.target_id)
+    .bind(result.checked_at_seconds())
+    .fetch_one(&mut **tx)
+    .await?;
+    if stale {
+        return Ok(false);
+    }
+    let obs = Observation {
+        available: matches!(result.status.as_str(), "UP" | "SSL_WARN"),
+        http_status: result.http_status_code,
+        ssl_days: result.ssl_days_remaining,
+    };
+    record(
+        tx,
+        &target,
+        &obs,
+        result.latency_ms,
+        result.status == "TIMEOUT",
+    )
+    .await?;
+    Ok(true)
 }
 
 async fn poll(db: &PgPool, allowed: &HashSet<String>) -> Result<(), sqlx::Error> {
@@ -359,6 +408,9 @@ mod tests {
         ] {
             sqlx::raw_sql(migration).execute(&db).await?;
         }
+        sqlx::query("ALTER TABLE dat_uptime_target ADD COLUMN probe_server_id uuid")
+            .execute(&db)
+            .await?;
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let allowed = HashSet::from(["127.0.0.1".to_owned()]);
         let id: Uuid = sqlx::query_scalar("WITH c AS (
@@ -390,7 +442,7 @@ mod tests {
             .fetch_one(&mut *tx)
             .await?;
             record(
-                tx,
+                &mut tx,
                 &row,
                 &Observation {
                     available: true,
@@ -401,6 +453,7 @@ mod tests {
                 false,
             )
             .await?;
+            tx.commit().await?;
         }
         for (days, level) in [(30, "CERT_WARNING"), (7, "CERT_CRITICAL")] {
             let event = time::timeout(TIMEOUT, events.recv()).await.unwrap()?;

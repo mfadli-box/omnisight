@@ -44,6 +44,7 @@ services:
       - ./osc_base/init/02_tsx.sql:/opt/omnisight/init/02_tsx.sql:ro
       - ./osc_base/init/03_log.sql:/opt/omnisight/init/03_log.sql:ro
       - ./osc_base/init/P1-FIX.sql:/opt/omnisight/init/P1-FIX.sql:ro
+      - ./osc_base/init/P2-FIX.sql:/opt/omnisight/init/P2-FIX.sql:ro
       - ./osc_base/init/00_bootstrap.sh:/docker-entrypoint-initdb.d/00_bootstrap.sh:ro
     healthcheck:
       test:
@@ -143,6 +144,8 @@ services:
     environment:
       DATABASE_URL: postgres://omnisight_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@osc_base:5432/${POSTGRES_DB:-omnisight}
       CACHE_URL: redis://osc_temp:6379
+      UPTIME_ALLOWED_HOSTS: ${UPTIME_ALLOWED_HOSTS:-}
+      NP01_ALLOWED_UPSTREAMS: ${NP01_ALLOWED_UPSTREAMS:-}
       MONGO_URL: mongodb://${MONGO_ROOT_USER:-osc_admin}:${MONGO_ROOT_PASSWORD}@osc_logs:27017/${MONGO_INITDB_DATABASE:-omnisight}?authSource=admin
       AGENT_HEARTBEAT_SECRETS: ${AGENT_HEARTBEAT_SECRETS:-}
       AGENT_TELEMETRY_SCOPES: ${AGENT_TELEMETRY_SCOPES:-}
@@ -217,8 +220,15 @@ services:
       OMNISIGHT_TELEMETRY_URL: ${COMPOSE_AGENT_TELEMETRY_URL:-http://127.0.0.1:36664/api/v1/telemetry/agent}
       OMNISIGHT_TENANT_CONFIG_URL: ${COMPOSE_AGENT_TENANT_CONFIG_URL:-http://127.0.0.1:36664/api/v1/agent/tenant-context}
       NO_PROXY: 127.0.0.1
+      OMNISIGHT_HEARTBEAT_FILE: /tmp/osc_auto-heartbeat
       OMNISIGHT_AGENT_ID: ${AGENT_NODE_ID:?Set AGENT_NODE_ID in environment}
       OMNISIGHT_AGENT_SECRET: ${AGENT_SECRET:?Set AGENT_SECRET in environment}
+    healthcheck:
+      test: [CMD-SHELL, 'test -n "$$(find /tmp/osc_auto-heartbeat -mmin -1 -print 2>/dev/null)"']
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 45s
     depends_on:
       osc_rest: {condition: service_healthy}
     restart: unless-stopped

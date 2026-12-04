@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { trustedOrigin } from "@/services/origin";
 import { deploySchema, stackAction, stackName, stackStatus } from "@/validations/stacks.schema";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ async function handle(request: NextRequest, { params }: { params: Promise<{ part
   const write = request.method === "POST";
   if (!stackName.safeParse(name).success || parts.length !== (write ? 2 : 1)
       || (write && !stackAction.safeParse(action).success)) return empty(404);
-  if (write && request.headers.get("origin") !== (process.env.APP_ORIGIN || request.nextUrl.origin)) return empty(403);
+  if (write && !trustedOrigin(request)) return empty(403);
   const token = request.cookies.get("omnisight_session")?.value;
   if (!token) return empty(401);
   const company = z.guid().nullable().safeParse(request.headers.get("X-Company-ID"));

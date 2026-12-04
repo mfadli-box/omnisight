@@ -16,12 +16,12 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use uuid::Uuid;
 
-const COMPANY: &str = "omnisight.ct01.company";
+pub(crate) const COMPANY: &str = "omnisight.ct01.company";
 const STACK: &str = "omnisight.ct01.stack";
 const SERVICE: &str = "omnisight.ct01.service";
 const SPEC: &str = "omnisight.ct01.spec";
 
-fn engine_error(err: DockerError) -> Error {
+pub(crate) fn engine_error(err: DockerError) -> Error {
     match err {
         DockerError::DockerResponseServerError {
             status_code: 404, ..
@@ -33,6 +33,32 @@ fn engine_error(err: DockerError) -> Error {
     }
 }
 
+pub(crate) fn local_engine() -> Result<Docker, Error> {
+    Docker::connect_with_unix("/var/run/docker.sock", 20, API_DEFAULT_VERSION).map_err(engine_error)
+}
+
+pub(crate) async fn tenant_containers(
+    docker: &Docker,
+    company: Uuid,
+) -> Result<Vec<ContainerSummary>, Error> {
+    let filters = HashMap::from([(
+        "label",
+        vec![
+            format!("{COMPANY}={company}"),
+            STACK.to_string(),
+            SERVICE.to_string(),
+        ],
+    )]);
+    let options = ListContainersOptionsBuilder::default()
+        .all(true)
+        .filters(&filters)
+        .build();
+    docker
+        .list_containers(Some(options))
+        .await
+        .map_err(engine_error)
+}
+
 pub struct Stack {
     docker: Docker,
     company: Uuid,
@@ -41,8 +67,7 @@ pub struct Stack {
 
 impl Stack {
     pub fn connect(company: Uuid, name: String) -> Result<Self, Error> {
-        let docker = Docker::connect_with_unix("/var/run/docker.sock", 20, API_DEFAULT_VERSION)
-            .map_err(engine_error)?;
+        let docker = local_engine()?;
         Ok(Self {
             docker,
             company,

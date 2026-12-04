@@ -356,17 +356,21 @@ async fn profile(State(auth): State<Arc<Auth>>, headers: HeaderMap) -> Reply {
          JOIN dat_company c ON c.company_id=$2 JOIN dat_role r ON r.role_id=$3 WHERE e.user_id=$1",
     ).bind(claims.user_id).bind(claims.company_id).bind(claims.role_id)
         .fetch_one(&auth.db).await.map_err(unavailable)?;
-    let granted = sqlx::query_as::<_, (String, bool, bool)>(
-        "SELECT m.sub_module_code,p.can_read,p.can_execute
+    let granted = sqlx::query_as::<_, (String, bool, bool, bool, bool)>(
+        "SELECT m.sub_module_code,p.can_read,p.can_execute,p.can_create,p.can_update
          FROM dat_permission p JOIN dat_menu m USING (menu_id) WHERE p.role_id=$1 AND m.is_active",
     )
     .bind(claims.role_id)
     .fetch_all(&auth.db)
     .await
     .map_err(unavailable)?;
-    let permissions: Vec<_> = granted.into_iter().filter_map(|(code, read, execute)| {
+    let permissions: Vec<_> = granted.into_iter().filter_map(|(code, read, execute, create, update)| {
         let token = claims.permissions.get(&code)?;
-        Some(json!({"sub_module_code":code,"can_read":read && token.can_read,"can_execute":execute && token.can_execute}))
+        Some(json!({
+            "sub_module_code":code,"can_read":read && token.can_read,
+            "can_execute":execute && token.can_execute,"can_create":create && token.can_create,
+            "can_update":update && token.can_update
+        }))
     }).collect();
     let active_area = match claims.area_id {
         Some(area) if area_allowed(&auth.db, claims.user_id, claims.company_id, area).await? => {

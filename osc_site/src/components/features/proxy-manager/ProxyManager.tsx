@@ -11,7 +11,9 @@ const defaults: VhostInput = { domain_name: "", forward_host: "", forward_port: 
 const statusLabels = { VALID: "Valid", PENDING: "Menunggu penerbitan", EXPIRING: "Segera kedaluwarsa",
   EXPIRED: "Kedaluwarsa", REVOKED: "Dicabut", FAILED: "Gagal" };
 
-function CompanyManager({ company }: { company: string }) {
+type Permissions = { can_create: boolean; can_update: boolean; can_execute: boolean };
+
+function CompanyManager({ company, permissions }: { company: string; permissions: Permissions }) {
   const [hosts, setHosts] = useState<Vhost[] | null>(null);
   const [revision, refresh] = useState(0);
   const [loadError, setLoadError] = useState("");
@@ -72,7 +74,8 @@ function CompanyManager({ company }: { company: string }) {
   }
 
   return <>
-    <form className="panel" onSubmit={handleSubmit(save)}>
+    {(editing ? permissions.can_update : permissions.can_create) &&
+      <form className="panel" onSubmit={handleSubmit(save)}>
       <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
         <legend className="mb-3 font-semibold">{editing ? "Edit " + editing.domain_name : "Buat virtual host"}</legend>
         <label>Domain<input id="vhost-domain" className="field" placeholder="app.example.com" required {...register("domain_name")} />
@@ -89,7 +92,7 @@ function CompanyManager({ company }: { company: string }) {
           {editing && <button type="button" onClick={() => select()}>Batal</button>}
         </div>
       </fieldset>
-    </form>
+    </form>}
     {notice && <p role="status">{notice}</p>}
     {actionError && <p role="alert">{actionError}</p>}
     <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Virtual host dan sertifikat</h2>
@@ -103,9 +106,9 @@ function CompanyManager({ company }: { company: string }) {
         {host.certificate?.valid_to && <p>Berlaku hingga <time dateTime={host.certificate.valid_to}>
           {new Date(host.certificate.valid_to).toLocaleString("id-ID")}</time></p>}
         <div className="flex flex-wrap gap-3">
-          <button className="field w-auto" disabled={busy} onClick={() => { select(host); document.getElementById("vhost-domain")?.focus(); }}>Edit</button>
-          <button className="field w-auto" disabled={busy || !host.certificate} onClick={() => void renew(host)}>
-            {renewing === host.vhost_id ? "Mengirim…" : "Renew Certificate"}</button>
+          {permissions.can_update && <button className="field w-auto" disabled={busy} onClick={() => select(host)}>Edit</button>}
+          {permissions.can_execute && <button className="field w-auto" disabled={busy} onClick={() => void renew(host)}>
+            {renewing === host.vhost_id ? "Mengirim…" : "Renew Certificate"}</button>}
         </div>
       </article>)}</div>}
   </>;
@@ -113,9 +116,10 @@ function CompanyManager({ company }: { company: string }) {
 
 export function ProxyManager() {
   const { data, busy, error } = useTenant();
+  const permissions = data?.profile.permissions.find(row => row.sub_module_code === "NP01" && row.can_read);
   return <main className="space-y-4 p-4 md:p-6"><h1 className="text-2xl font-semibold">Nginx Proxy Manager</h1>
-    {busy ? <p role="status">Memuat perusahaan…</p> : data ?
-      <CompanyManager key={data.scope.company_id} company={data.scope.company_id} /> :
-      <p role="alert">{error || "Perusahaan belum tersedia."}</p>}
+    {busy ? <p role="status">Memuat perusahaan…</p> : data && permissions ?
+      <CompanyManager key={data.scope.company_id} company={data.scope.company_id} permissions={permissions} /> :
+      <p role="alert">{error || (data ? "Anda tidak memiliki izin membaca virtual host." : "Perusahaan belum tersedia.")}</p>}
   </main>;
 }

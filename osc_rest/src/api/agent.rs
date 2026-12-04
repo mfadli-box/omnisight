@@ -16,20 +16,20 @@ use std::{collections::HashMap, sync::Arc};
 use uuid::Uuid;
 
 #[derive(Clone)]
-struct AgentState {
-    db: PgPool,
+pub(crate) struct AgentState {
+    pub(crate) db: PgPool,
     vault: Option<Arc<VaultKey>>,
     secrets: Arc<HashMap<String, String>>,
 }
 
 #[derive(Serialize)]
-struct Assignment {
+pub(crate) struct Assignment {
     #[serde(skip)]
-    server_id: Uuid,
+    pub(crate) server_id: Uuid,
     #[serde(skip)]
     encrypted_key: Option<String>,
-    agent_id: String,
-    company_id: Uuid,
+    pub(crate) agent_id: String,
+    pub(crate) company_id: Uuid,
     area_id: Uuid,
     store_id: String,
     company_code: String,
@@ -56,6 +56,18 @@ pub fn router(db: PgPool, secrets: &str) -> Result<Router, &'static str> {
     Ok(Router::new()
         .route("/api/v1/agent/tenant-context", get(tenant_context))
         .route("/api/v1/telemetry/agent", post(ingest))
+        .route(
+            "/api/v1/agent/probe-report",
+            post(super::agent_reports::probes),
+        )
+        .route(
+            "/api/v1/agent/docker-incidents",
+            post(super::agent_reports::docker_incident),
+        )
+        .route(
+            "/api/v1/agent/docker-metrics",
+            post(super::agent_reports::docker_metrics),
+        )
         .layer(DefaultBodyLimit::max(512 * 1024))
         .with_state(AgentState {
             db,
@@ -65,6 +77,26 @@ pub fn router(db: PgPool, secrets: &str) -> Result<Router, &'static str> {
 }
 
 impl AgentState {
+    pub(crate) async fn authenticate_report(
+        &self,
+        headers: &HeaderMap,
+        body: &[u8],
+    ) -> Result<Assignment, StatusCode> {
+        let id = headers
+            .get("x-agent-id")
+            .and_then(|v| v.to_str().ok())
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        let signature = headers
+            .get("x-agent-signature")
+            .and_then(|v| v.to_str().ok())
+            .and_then(decode_signature)
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        let assignment = self.assignment(id).await?;
+        hmac::verify(&self.signing_key(&assignment)?, body, &signature)
+            .map_err(|_| StatusCode::UNAUTHORIZED)?;
+        Ok(assignment)
+    }
+
     fn signing_key(&self, assignment: &Assignment) -> Result<hmac::Key, StatusCode> {
         if let Some(envelope) = &assignment.encrypted_key {
             let vault = self.vault.as_ref().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
@@ -251,23 +283,34 @@ async fn list_metrics(
     State(db): State<PgPool>,
     axum::Extension(tenant): axum::Extension<crate::middleware::rbac::TenantContext>,
 ) -> Result<Json<Vec<serde_json::Value>>, StatusCode> {
-    let rows = sqlx::query_as::<_, (String, Option<bool>, Option<f64>, Option<f64>, Option<f64>)>(
-        "SELECT s.server_hostname, h.last_ping_at > now() - interval '45 seconds',
-                m.cpu_usage_pct::float8,
-                100 * m.mem_used_bytes::float8 / nullif(m.mem_total_bytes,0),
-                m.disk_used_pct::float8
+    let rows = sqlx::query_scalar(
+        "SELECT jsonb_build_object('server_id',s.server_id,'host',s.server_hostname,
+            'online',h.last_ping_at > now() - interval '45 seconds',
+            'cpu',m.cpu_usage_pct,'ram',100 * m.mem_used_bytes::float8 / nullif(m.mem_total_bytes,0),
+            'disk',m.disk_used_pct,'sample_at',m.created_at,
+            'disk_read_bytes_per_second',CASE WHEN m.disk_read_bytes >= p.disk_read_bytes
+                THEN (m.disk_read_bytes-p.disk_read_bytes)/elapsed.seconds END,
+            'disk_write_bytes_per_second',CASE WHEN m.disk_write_bytes >= p.disk_write_bytes
+                THEN (m.disk_write_bytes-p.disk_write_bytes)/elapsed.seconds END,
+            'network_rx_bytes_per_second',CASE WHEN m.network_rx_bytes >= p.network_rx_bytes
+                THEN (m.network_rx_bytes-p.network_rx_bytes)/elapsed.seconds END,
+            'network_tx_bytes_per_second',CASE WHEN m.network_tx_bytes >= p.network_tx_bytes
+                THEN (m.network_tx_bytes-p.network_tx_bytes)/elapsed.seconds END)
          FROM dat_server s LEFT JOIN trx_agent_heartbeat h USING (server_id)
          LEFT JOIN LATERAL (
-           SELECT cpu_usage_pct,mem_used_bytes,mem_total_bytes,disk_used_pct
-           FROM log_agent_telemetry WHERE server_id=s.server_id ORDER BY created_at DESC LIMIT 1
-         ) m ON true WHERE s.company_id=$1 AND s.is_active AND s.agent_node_id IS NOT NULL
+           SELECT * FROM log_agent_telemetry WHERE server_id=s.server_id ORDER BY created_at DESC LIMIT 1
+         ) m ON true
+         LEFT JOIN LATERAL (
+           SELECT * FROM log_agent_telemetry WHERE server_id=s.server_id AND created_at < m.created_at
+           AND created_at >= m.created_at - interval '2 minutes' ORDER BY created_at DESC LIMIT 1
+         ) p ON true
+         CROSS JOIN LATERAL (SELECT extract(epoch FROM m.created_at-p.created_at) AS seconds) elapsed
+         WHERE s.company_id=$1 AND s.is_active AND s.agent_node_id IS NOT NULL
          ORDER BY s.server_hostname,s.server_id LIMIT 100",
     )
     .bind(tenant.company_id)
     .fetch_all(&db)
     .await
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(Json(rows.into_iter().map(|(host, online, cpu, ram, disk)| {
-        serde_json::json!({"host":host,"online":online,"cpu":cpu,"ram":ram,"disk":disk})
-    }).collect()))
+    Ok(Json(rows))
 }

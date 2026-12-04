@@ -21,6 +21,8 @@ pub(crate) struct Metrics {
     pub(crate) disk_used_percent: f64,
     pub(crate) network_rx_bytes: i64,
     pub(crate) network_tx_bytes: i64,
+    pub(crate) disk_read_bytes: Option<i64>,
+    pub(crate) disk_write_bytes: Option<i64>,
 }
 
 impl Telemetry {
@@ -35,7 +37,9 @@ impl Telemetry {
             && m.ram_used_bytes >= 0
             && m.ram_total_bytes >= m.ram_used_bytes
             && m.network_rx_bytes >= 0
-            && m.network_tx_bytes >= 0)
-            .then_some(timestamp)
+            && m.network_tx_bytes >= 0
+            && m.disk_read_bytes.is_none_or(|value| value >= 0)
+            && m.disk_write_bytes.is_none_or(|value| value >= 0))
+        .then_some(timestamp)
     }
 }

@@ -12,6 +12,7 @@ export const pamInput = z.object({
 }).strict().refine(value => Boolean(value.password || (value.protocol === "SSH" && value.private_key)));
 
 export const agentMetricsSchema = z.array(z.object({
+  server_id: z.guid(), sample_at: z.iso.datetime({ offset: true }).nullable(),
   host: z.string(), online: z.boolean().nullable(), cpu: z.number().nullable(),
   ram: z.number().nullable(), disk: z.number().nullable(),
   status: z.enum(["ONLINE", "OFFLINE", "DEGRADED"]).nullish(),

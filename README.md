@@ -94,6 +94,38 @@ omnisight/
      < osc_base/init/P1-FIX.sql
    ```
 
+### Menjalankan OmniSight Tahap 2
+
+Tahap 2 mencakup Docker Stacks (CT01), inventaris image, terminal dan log kontainer (CT02), metrik agen (MN01), uptime dan SSL (MN02), serta virtual host Nginx (NP01).
+
+Pada volume PostgreSQL yang sudah ada, terapkan migrasi aditif sebelum memperbarui aplikasi. Instalasi baru menjalankannya dari bootstrap.
+
+```bash
+docker compose exec -T osc_base sh -c \
+  'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -1' \
+  < osc_base/init/P2-FIX.sql
+
+export CT01_DOCKER_GID="$(stat -c %g /var/run/docker.sock)"
+export UPTIME_ALLOWED_HOSTS=osc_site
+docker compose -f docker-compose.yml -f osc_rest/compose.ct01.yml \
+  up -d --build --no-deps --wait osc_rest osc_site osc_auto
+```
+
+Buka [halaman login OmniSight](http://localhost:36665/login) dan pilih perusahaan. Untuk menambahkan menu Tahap 2, host Docker, dan target halaman login ke data demo yang sudah dibuat dengan langkah Tahap 1, muat `osc_base/script/demo_phase2.sql` dengan perintah migrasi di atas. Menu dan tindakan mengikuti izin akun.
+
+- CT01 mengelola stack berlabel perusahaan pada Docker Engine lokal. CT02 membatasi terminal dan log ke kontainer stack perusahaan tersebut. Pembersihan image hanya menghapus image dangling dengan label `omnisight.ct01.company` yang cocok.
+- MN01 menampilkan telemetri terbaru. Laju disk dan jaringan terisi setelah dua sampel berturut-turut dengan penghitung yang valid. Healthcheck Agent memeriksa waktu pengiriman telemetri terakhir yang diterima backend.
+- MN02 menjalankan probe Rust terhadap host di `UPTIME_ALLOWED_HOSTS`. Untuk memakai Agent Go pada target tertentu, isi `dat_uptime_target.probe_server_id` dengan server agen dari perusahaan yang sama, lalu tambahkan override `osc_auto/compose.probes.yml`. Atur `COMPOSE_AGENT_PROBE_TARGETS_FILE` ke berkas JSON lokal. Setiap objek berisi `target_id`, `target_type`, `endpoint_url`, `expected_code`, dan `ssl_warn_days`. Gunakan alamat IP literal untuk probe Agent dan `ICMP` sebagai tipe probe di berkas untuk target PostgreSQL bertipe `ICMP_PING`.
+- Untuk telemetri Docker dari Agent, tambahkan override `osc_auto/compose.phase2.yml` dan set `COMPOSE_AGENT_DOCKER_COMPANY_ID` ke perusahaan agen. Override memberikan Agent akses ke socket Docker dan membatasi pengamatan ke kontainer yang berlabel perusahaan itu.
+- NP01 menyimpan virtual host melalui API. Untuk menerapkan konfigurasi dan menerbitkan sertifikat, isi `NP01_ALLOWED_UPSTREAMS`, `NP01_DATABASE_URL`, dan `NP01_ACME_EMAIL`, lalu aktifkan layanan `np01` melalui `osc_rest/compose.np01.yml`. Akun worker perlu membaca `dat_nginx_vhost` dan memperbarui kolom `certificate_valid_to`. ACME HTTP-01 memerlukan DNS dan akses publik ke TCP 80. Di host bersama, periksa pemilik port sebelum mengaktifkan layanan ini.
+
+Rangkaian QA Tahap 2 memakai PostgreSQL, image, dan stack Docker sementara. Siapkan `psycopg`, `argon2-cffi`, dan `websocket-client` untuk Python. Gunakan port 8080 yang kosong untuk backend uji.
+
+```bash
+cargo build --locked --manifest-path osc_rest/Cargo.toml
+python3 osc_docs/test_flows/phase2_docker.py
+```
+
 ### QA terisolasi
 
 Setelah build aplikasi, jalankan QA melalui PostgreSQL Docker sementara. Pastikan port loopback 8080 tersedia untuk backend uji dan siapkan `psycopg` serta `argon2-cffi` di lingkungan Python.

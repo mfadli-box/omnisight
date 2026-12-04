@@ -37,7 +37,7 @@ function Inventory({ company, execute }: { company: string; execute: boolean }) 
   }, [company, revision]);
 
   async function prune() {
-    if (!host || pending || !execute || !window.confirm("Hapus semua image yang tidak digunakan container pada " + host.host_name + "?")) return;
+    if (!host || pending || !execute || !window.confirm("Hapus image dangling berlabel perusahaan pada " + host.host_name + "?")) return;
     setPending(true);
     setMessage("");
     try {
@@ -63,7 +63,7 @@ function Inventory({ company, execute }: { company: string; execute: boolean }) 
     {host && <>
       <section className="panel space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="section-title">Docker Image</h2>
-          {execute && <button className={button} disabled={pending} onClick={() => void prune()}>Prune System Storage</button>}
+          {execute && <button className={button} disabled={pending} onClick={() => void prune()}>Bersihkan image dangling</button>}
         </div>
         {host.images.length ? <div className="overflow-x-auto"><table className="w-full text-left text-sm">
           <thead><tr>{["Repositori", "Tag", "Ukuran", "Dangling"].map(label => <th className="p-2" key={label}>{label}</th>)}</tr></thead>

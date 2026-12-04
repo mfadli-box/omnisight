@@ -26,7 +26,13 @@ export default function ContainerTerminalModal({ containerId, name, mode, onClos
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(url);
     socket.binaryType = "arraybuffer";
-    socket.onopen = () => { setStatus("Terhubung"); if (mode === "exec") tty.focus(); };
+    const resize = () => {
+      if (mode === "exec" && socket.readyState === WebSocket.OPEN) {
+        socket.send(new TextEncoder().encode(JSON.stringify({ cols: tty.cols, rows: tty.rows })));
+      }
+    };
+    const size = tty.onResize(resize);
+    socket.onopen = () => { setStatus("Terhubung"); resize(); if (mode === "exec") tty.focus(); };
     socket.onmessage = ({ data }) => tty.write(typeof data === "string" ? data : new Uint8Array(data));
     socket.onerror = () => setStatus("Koneksi gagal.");
     socket.onclose = event => setStatus(event.wasClean ? "Koneksi ditutup." : "Koneksi terputus.");
@@ -36,6 +42,7 @@ export default function ContainerTerminalModal({ containerId, name, mode, onClos
     return () => {
       socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
       input?.dispose();
+      size.dispose();
       socket.close();
       observer.disconnect();
       tty.dispose();

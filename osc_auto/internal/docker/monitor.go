@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"omnisight/osc_auto/internal/config"
 	"omnisight/osc_auto/src/collector"
 )
 
@@ -29,6 +30,7 @@ type Monitor struct {
 	DockerClient  *http.Client
 	BackendClient *http.Client
 	PollInterval  time.Duration
+	CompanyID     string
 }
 
 type Incident struct {
@@ -127,8 +129,8 @@ func (m *Monitor) Run(ctx context.Context, report func(error)) error {
 
 func validateEndpoint(raw string) error {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return errors.New("Docker backend endpoint must be HTTPS without userinfo, query, or fragment")
+	if err != nil || !config.SecureAgentURL(u) || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("Docker backend endpoint must be HTTPS or Docker loopback without userinfo, query, or fragment")
 	}
 	return nil
 }
@@ -149,9 +151,17 @@ func (m *Monitor) dockerGet(ctx context.Context, path string) (*http.Response, e
 	return resp, nil
 }
 
+func (m *Monitor) scope(filters map[string][]string) {
+	if m.CompanyID != "" {
+		filters["label"] = []string{"omnisight.ct01.company=" + m.CompanyID}
+	}
+}
+
 func (m *Monitor) streamEvents(ctx context.Context, since int64, out chan<- Incident) (int64, error) {
-	filters := `{"type":["container"],"event":["die","oom","restart"]}`
-	path := "/events?filters=" + url.QueryEscape(filters)
+	filters := map[string][]string{"type": {"container"}, "event": {"die", "oom", "restart"}}
+	m.scope(filters)
+	encoded, _ := json.Marshal(filters)
+	path := "/events?filters=" + url.QueryEscape(string(encoded))
 	if since > 0 {
 		path += "&since=" + strconv.FormatInt(since/1e9, 10)
 	}
@@ -229,6 +239,10 @@ func (m *Monitor) send(ctx context.Context, endpoint string, payload any) error 
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Agent-ID", m.AgentID)
+	if m.CompanyID != "" {
+		req.Header.Set("X-Agent-Company-ID", m.CompanyID)
+	}
 	req.Header.Set("X-Agent-Signature", collector.Signature(body, m.Secret))
 	client := *m.BackendClient
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -266,7 +280,14 @@ func (m *Monitor) pollMetrics(ctx context.Context, interval time.Duration, repor
 }
 
 func (m *Monitor) collectMetrics(ctx context.Context) (Metrics, error) {
-	resp, err := m.dockerGet(ctx, "/containers/json?all=0")
+	path := "/containers/json?all=0"
+	if m.CompanyID != "" {
+		filters := make(map[string][]string)
+		m.scope(filters)
+		encoded, _ := json.Marshal(filters)
+		path += "&filters=" + url.QueryEscape(string(encoded))
+	}
+	resp, err := m.dockerGet(ctx, path)
 	if err != nil {
 		return Metrics{}, err
 	}

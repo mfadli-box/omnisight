@@ -2,6 +2,16 @@ use std::{collections::HashSet, io, net::IpAddr, path::Path};
 
 pub const WEBROOT: &str = "/var/lib/omnisight/acme";
 
+pub fn allowed_upstreams() -> HashSet<String> {
+    std::env::var("NP01_ALLOWED_UPSTREAMS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|host| !host.is_empty())
+        .map(String::from)
+        .collect()
+}
+
 pub struct Vhost<'a> {
     pub domain: &'a str,
     pub scheme: &'a str,

@@ -1,11 +1,15 @@
 pub mod api {
     pub mod agent;
+    pub(crate) mod agent_reports;
     pub mod audit_trail;
     pub mod auth;
+    pub mod containers;
     pub mod pam;
     pub mod stacks;
     pub mod tenant;
     pub mod threats;
+    pub mod uptime;
+    pub mod vhosts;
     pub mod work_log;
 }
 pub mod application;
@@ -22,6 +26,8 @@ pub mod domain {
     }
     pub mod container {
         pub mod docker_engine;
+        pub mod image_handler;
+        pub mod terminal_handler;
     }
     pub mod ag {
         pub mod directus_sync;
@@ -34,10 +40,10 @@ pub mod domain {
     }
 }
 pub mod infrastructure {
-    pub(crate) mod telemetry;
     pub(crate) mod area_scope;
     pub mod docker;
     pub mod hris;
+    pub(crate) mod telemetry;
 }
 pub mod middleware {
     pub mod audit;
@@ -46,10 +52,10 @@ pub mod middleware {
 }
 
 pub mod service {
-    pub mod nginx_generator;
     pub mod directus_client;
     pub mod directus_queue;
     pub mod log_rotator;
-    pub mod work_logger;
+    pub mod nginx_generator;
     pub mod uptime_checker;
+    pub mod work_logger;
 }

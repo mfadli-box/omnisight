@@ -68,7 +68,8 @@ func run(ctx context.Context) error {
 	}
 	if incidentURL := os.Getenv("OMNISIGHT_DOCKER_INCIDENT_URL"); incidentURL != "" {
 		monitor := &docker.Monitor{AgentID: identity.AgentID, Secret: []byte(identity.AgentToken),
-			IncidentURL: incidentURL, MetricsURL: os.Getenv("OMNISIGHT_DOCKER_METRICS_URL")}
+			IncidentURL: incidentURL, MetricsURL: os.Getenv("OMNISIGHT_DOCKER_METRICS_URL"),
+			CompanyID: os.Getenv("OMNISIGHT_DOCKER_COMPANY_ID")}
 		go func() {
 			if err := monitor.Run(ctx, func(err error) { log.Printf("Docker monitor: %v", err) }); err != nil {
 				log.Printf("Docker monitor stopped: %v", err)
@@ -82,8 +83,16 @@ func run(ctx context.Context) error {
 		if err == nil {
 			err = sender.Send(requestCtx, metrics)
 		}
-		if err != nil && ctx.Err() == nil {
-			log.Printf("telemetry cycle failed: %v", err)
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Printf("telemetry cycle failed: %v", err)
+			}
+			return
+		}
+		if path := os.Getenv("OMNISIGHT_HEARTBEAT_FILE"); path != "" {
+			if err := os.WriteFile(path, nil, 0600); err != nil {
+				log.Printf("unable to update agent health timestamp")
+			}
 		}
 	}
 	collectAndSend()

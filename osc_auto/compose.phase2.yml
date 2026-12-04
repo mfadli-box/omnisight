@@ -1,0 +1,12 @@
+services:
+  osc_auto:
+    environment:
+      OMNISIGHT_DOCKER_INCIDENT_URL: http://127.0.0.1:36664/api/v1/agent/docker-incidents
+      OMNISIGHT_DOCKER_METRICS_URL: http://127.0.0.1:36664/api/v1/agent/docker-metrics
+      OMNISIGHT_DOCKER_COMPANY_ID: ${COMPOSE_AGENT_DOCKER_COMPANY_ID:?Set the company assigned to the Docker agent}
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false

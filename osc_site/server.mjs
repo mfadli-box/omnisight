@@ -5,7 +5,7 @@ import httpProxy from "http-proxy";
 
 const dev = process.argv.includes("--dev");
 const port = Number(process.env.PORT || 3000);
-const origin = process.env.APP_ORIGIN || ("http://localhost:" + port);
+const origins = new Set([process.env.APP_ORIGIN || ("http://localhost:" + port), process.env.APP_LOCAL_ORIGIN].filter(Boolean));
 const app = next({ dev, port });
 await app.prepare();
 const handle = app.getRequestHandler();
@@ -32,7 +32,7 @@ server.on("upgrade", (request, socket, head) => {
   if (request.method !== "GET" || (!pam && !containerStream && request.url !== "/api/v1/agents/status")) {
     return reject("404 Not Found");
   }
-  if (request.headers.origin !== origin) return reject("403 Forbidden");
+  if (!origins.has(request.headers.origin)) return reject("403 Forbidden");
   const session = request.headers.cookie?.split(";").map(part => part.trim())
     .find(part => part.startsWith("omnisight_session="))?.slice("omnisight_session=".length);
   if (!session) return reject("401 Unauthorized");

@@ -1,4 +1,5 @@
 use crate::domain::network::nginx_manager::{Vhost, HTTP_MAP, WEBROOT};
+use base64::{engine::general_purpose::STANDARD, Engine};
 use sqlx::{PgPool, Row};
 use std::{
     collections::HashSet,
@@ -52,7 +53,7 @@ pub async fn sync(pool: &PgPool, allowed: &HashSet<String>, email: &str) -> Resu
         .open(config.with_extension("lock"))?;
     lock.try_lock()?;
     let rows = sqlx::query(
-        "SELECT domain_name, forward_scheme, forward_host, forward_port, ssl_forced, hsts_enabled,
+        "SELECT vhost_id, domain_name, forward_scheme, forward_host, forward_port, ssl_forced, hsts_enabled,
                 websocket_support, block_exploits, custom_nginx_config
          FROM dat_nginx_vhost WHERE is_active ORDER BY domain_name",
     )
@@ -76,12 +77,16 @@ pub async fn sync(pool: &PgPool, allowed: &HashSet<String>, email: &str) -> Resu
             return Err("custom nginx directives are unsupported".into());
         }
         contents.push_str(&vhost.render(allowed, Path::new(LIVE))?);
-        domains.push(vhost.domain.to_owned());
+        domains.push((
+            row.try_get::<uuid::Uuid, _>("vhost_id")?,
+            vhost.domain.to_owned(),
+        ));
     }
     let email = email.to_owned();
-    tokio::task::spawn_blocking(move || -> io::Result<()> {
+    let certificates = tokio::task::spawn_blocking(move || -> io::Result<_> {
         let _lock = lock;
-        for domain in domains {
+        let mut certificates = Vec::new();
+        for (id, domain) in domains {
             command(
                 "certbot",
                 &[
@@ -100,10 +105,31 @@ pub async fn sync(pool: &PgPool, allowed: &HashSet<String>, email: &str) -> Resu
                     &domain,
                 ],
             )?;
+            let path = Path::new(LIVE).join(&domain).join("fullchain.pem");
+            let pem = fs::read_to_string(path)?;
+            let start = "-----BEGIN CERTIFICATE-----";
+            let end = "-----END CERTIFICATE-----";
+            let expiration = pem
+                .split_once(start)
+                .and_then(|(_, body)| body.split_once(end))
+                .and_then(|(body, _)| {
+                    STANDARD
+                        .decode(body.split_whitespace().collect::<String>())
+                        .ok()
+                })
+                .and_then(|cert| super::uptime_checker::certificate_expiry(&cert))
+                .ok_or_else(|| io::Error::other("invalid generated certificate"))?;
+            certificates.push((id, domain, expiration.as_secs() as f64));
         }
-        apply(config, &contents, |args| command("nginx", args))
+        apply(config, &contents, |args| command("nginx", args))?;
+        Ok(certificates)
     })
     .await??;
+    for (id, domain, timestamp) in certificates {
+        sqlx::query("UPDATE dat_nginx_vhost SET certificate_valid_to=to_timestamp($3)
+            WHERE vhost_id=$1 AND domain_name=$2 AND certificate_valid_to IS DISTINCT FROM to_timestamp($3)")
+            .bind(id).bind(domain).bind(timestamp).execute(pool).await?;
+    }
     Ok(())
 }
 

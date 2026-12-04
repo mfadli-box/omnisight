@@ -14,6 +14,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .merge(tenant::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::audit_trail::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::agent::metrics_router(pool.clone(), &jwt)?)
+        .merge(osc_rest::api::uptime::router(pool.clone(), &jwt)?)
+        .merge(osc_rest::api::vhosts::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::threats::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::pam::router(
             pool.clone(),
@@ -27,6 +29,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             pool.clone(),
             &env::var("AGENT_HEARTBEAT_SECRETS").unwrap_or_default(),
         )?)
+        .merge(osc_rest::api::containers::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::stacks::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::work_log::router(pool.clone(), &jwt)?)
         .layer(axum::middleware::from_fn_with_state(
