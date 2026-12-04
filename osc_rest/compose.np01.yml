@@ -1,0 +1,22 @@
+services:
+  np01:
+    build:
+      context: ./osc_rest
+      target: np01
+    init: true
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DATABASE_URL: ${NP01_DATABASE_URL:?Set NP01_DATABASE_URL}
+      NP01_ALLOWED_UPSTREAMS: ${NP01_ALLOWED_UPSTREAMS:?Set NP01_ALLOWED_UPSTREAMS}
+      NP01_ACME_EMAIL: ${NP01_ACME_EMAIL:?Set NP01_ACME_EMAIL}
+    volumes:
+      - np01_certificates:/etc/letsencrypt
+      - np01_config:/etc/nginx/conf.d
+    networks:
+      - blackbox
+volumes:
+  np01_certificates:
+  np01_config:

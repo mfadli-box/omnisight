@@ -1,0 +1,4 @@
+services:
+  osc_rest:
+    environment:
+      UPTIME_ALLOWED_HOSTS: ${UPTIME_ALLOWED_HOSTS:-}

@@ -47,6 +47,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .map(|s| s.parse())
         .transpose()?;
     osc_rest::service::directus_queue::start(pool.clone())?;
+    tokio::spawn(osc_rest::service::uptime_checker::run(pool.clone()));
     tokio::spawn(osc_rest::domain::audit::interceptor::run(pool));
     tokio::spawn(osc_rest::service::log_rotator::run(rotation_pool, server));
     axum::serve(

@@ -1,7 +1,7 @@
 # ==============================================================================
 # Stage 1: Rust Builder Stage
 # ==============================================================================
-FROM rust:1.99.1-alpine3.23 AS builder
+FROM rust:1.99.1-alpine3.23 AS source
 
 # Install dependensi sistem untuk kompilasi Rust (OpenSSL & Build Essentials)
 RUN apk add --no-cache musl-dev openssl-dev openssl-libs-static pkgconfig git
@@ -16,6 +16,19 @@ RUN mkdir src && touch src/main.rs && cargo fetch --locked && rm src/main.rs
 COPY src ./src
 COPY notes ./notes
 
+FROM source AS np01-builder
+RUN --mount=type=cache,target=/app/target,sharing=locked \
+    cargo build --locked --release --bin np01-worker && \
+    cp target/release/np01-worker /np01-worker && strip /np01-worker
+
+FROM alpine:3.23 AS np01
+RUN apk add --no-cache nginx certbot ca-certificates bash && \
+    mkdir -p /var/lib/omnisight/acme /etc/nginx/conf.d /run/nginx
+COPY --from=np01-builder /np01-worker /usr/local/bin/
+COPY src/infrastructure/np01-nginx.conf /etc/nginx/nginx.conf
+CMD ["bash", "-ec", "nginx -t; nginx -g 'daemon off;' & np01-worker & wait -n"]
+
+FROM source AS builder
 # Kompilasi binary rilis akhir
 RUN --mount=type=cache,target=/app/target,sharing=locked \
     cargo build --locked --release --bin osc-rest && \
@@ -27,7 +40,7 @@ RUN --mount=type=cache,target=/app/target,sharing=locked \
 FROM alpine:3.23 AS runner
 
 # Install sertifikat SSL/TLS & tzdata
-RUN apk add --no-cache ca-certificates tzdata curl && \
+RUN apk add --no-cache ca-certificates tzdata curl iputils-ping && \
     addgroup -g 10001 -S oscgroup && \
     adduser -u 10001 -S oscuser -G oscgroup
 

@@ -15,6 +15,18 @@ impl VaultKey {
         Ok(Self(LessSafeKey::new(key)))
     }
 
+    pub(crate) fn open(&self, envelope: &str, scope: &str) -> Result<Vec<u8>, &'static str> {
+        let encoded = envelope.strip_prefix("v1:").ok_or("invalid envelope")?;
+        let mut bytes = STANDARD.decode(encoded).map_err(|_| "invalid envelope")?;
+        let (nonce, ciphertext) = bytes.split_at_mut_checked(12).ok_or("invalid envelope")?;
+        let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| "invalid nonce")?;
+        let plaintext = self
+            .0
+            .open_in_place(nonce, Aad::from(scope), ciphertext)
+            .map_err(|_| "invalid envelope")?;
+        Ok(plaintext.to_vec())
+    }
+
     pub fn seal(&self, secret: &str, scope: &str) -> Result<String, &'static str> {
         let mut nonce = [0; 12];
         SystemRandom::new()

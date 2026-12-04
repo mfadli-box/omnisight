@@ -11,6 +11,8 @@ import (
 	"omnisight/osc_auto/internal/config"
 	"omnisight/osc_auto/internal/docker"
 	"omnisight/osc_auto/internal/logrotator"
+	"omnisight/osc_auto/internal/nginx"
+	"omnisight/osc_auto/internal/probe"
 	"omnisight/osc_auto/internal/terminal"
 	"omnisight/osc_auto/internal/worklog"
 	"omnisight/osc_auto/src/collector"
@@ -43,6 +45,19 @@ func run(ctx context.Context) error {
 		go workLogs.Run(ctx, func(err error) { log.Printf("work log cycle failed: %v", err) })
 	}
 	sender := collector.Sender{Endpoint: endpoint, AgentID: identity.AgentID, Secret: []byte(identity.AgentToken), Tenant: poller}
+	metricCollector := &collector.Collector{}
+	if targetFile := os.Getenv("OMNISIGHT_PROBE_TARGETS_FILE"); targetFile != "" {
+		worker := probe.Worker{TargetsFile: targetFile, ReportURL: os.Getenv("OMNISIGHT_PROBE_REPORT_URL"),
+			AgentID: identity.AgentID, Secret: []byte(identity.AgentToken)}
+		go worker.Run(ctx, func(err error) { log.Printf("probe cycle failed: %v", err) })
+	}
+	if jobsURL := os.Getenv("OMNISIGHT_NGINX_JOBS_URL"); jobsURL != "" {
+		worker := &nginx.Worker{JobsURL: jobsURL, ReportURL: os.Getenv("OMNISIGHT_NGINX_REPORT_URL"),
+			AgentID: identity.AgentID, Token: identity.AgentToken,
+			Syncer: &nginx.Syncer{Directory: os.Getenv("OMNISIGHT_NGINX_CONFIG_DIR"),
+				EnabledDirectory: os.Getenv("OMNISIGHT_NGINX_ENABLED_DIR"), Binary: os.Getenv("OMNISIGHT_NGINX_BINARY")}}
+		go worker.Run(ctx, func(err error) { log.Printf("nginx sync cycle failed: %v", err) })
+	}
 	if relayURL := os.Getenv("OMNISIGHT_TERMINAL_RELAY_URL"); relayURL != "" {
 		relay := &terminal.Relay{Endpoint: relayURL, AgentID: identity.AgentID, Token: identity.AgentToken}
 		go func() {
@@ -63,7 +78,7 @@ func run(ctx context.Context) error {
 	collectAndSend := func() {
 		requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		metrics, err := collector.Collect(requestCtx, os.Getenv("OMNISIGHT_DISK_PATH"))
+		metrics, err := metricCollector.Collect(requestCtx, os.Getenv("OMNISIGHT_DISK_PATH"))
 		if err == nil {
 			err = sender.Send(requestCtx, metrics)
 		}
@@ -72,7 +87,7 @@ func run(ctx context.Context) error {
 		}
 	}
 	collectAndSend()
-	ticker := time.NewTicker(15 * time.Second)
+	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	for {
 		select {

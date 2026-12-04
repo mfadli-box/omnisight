@@ -91,7 +91,7 @@ omnisight/
    ```bash
    docker compose exec -T osc_base sh -c \
      'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -1' \
-     < osc_base/migrations/20261204_dat_area_rls.sql
+     < osc_base/init/P1-FIX.sql
    ```
 
 ### QA terisolasi

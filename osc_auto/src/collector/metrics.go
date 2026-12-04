@@ -14,26 +14,54 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
-	"github.com/shirou/gopsutil/v4/cpu"
-	"github.com/shirou/gopsutil/v4/disk"
-	"github.com/shirou/gopsutil/v4/mem"
-	"github.com/shirou/gopsutil/v4/net"
+	"github.com/shirou/gopsutil/v3/cpu"
+	"github.com/shirou/gopsutil/v3/disk"
+	"github.com/shirou/gopsutil/v3/mem"
+	"github.com/shirou/gopsutil/v3/net"
+	"github.com/shirou/gopsutil/v3/process"
 	"omnisight/osc_auto/internal/config"
 )
 
 // Metrics contains host-wide, cumulative network counters and current resource use.
 type Metrics struct {
-	CPUPercent      float64 `json:"cpu_percent"`
-	RAMUsedBytes    uint64  `json:"ram_used_bytes"`
-	RAMTotalBytes   uint64  `json:"ram_total_bytes"`
-	RAMPercent      float64 `json:"ram_percent"`
-	DiskFreeBytes   uint64  `json:"disk_free_bytes"`
-	DiskUsedPercent float64 `json:"disk_used_percent"`
-	NetworkRXBytes  uint64  `json:"network_rx_bytes"`
-	NetworkTXBytes  uint64  `json:"network_tx_bytes"`
+	CPUPercent              float64         `json:"cpu_percent"`
+	RAMUsedBytes            uint64          `json:"ram_used_bytes"`
+	RAMTotalBytes           uint64          `json:"ram_total_bytes"`
+	RAMPercent              float64         `json:"ram_percent"`
+	DiskFreeBytes           uint64          `json:"disk_free_bytes"`
+	DiskUsedPercent         float64         `json:"disk_used_percent"`
+	NetworkRXBytes          uint64          `json:"network_rx_bytes"`
+	NetworkTXBytes          uint64          `json:"network_tx_bytes"`
+	DiskReadBytes           uint64          `json:"disk_read_bytes"`
+	DiskWriteBytes          uint64          `json:"disk_write_bytes"`
+	NetworkRXBytesPerSecond float64         `json:"network_rx_bytes_per_second"`
+	NetworkTXBytesPerSecond float64         `json:"network_tx_bytes_per_second"`
+	TopCPUProcesses         []ProcessMetric `json:"top_cpu_processes"`
+	TopMemoryProcesses      []ProcessMetric `json:"top_memory_processes"`
+}
+
+type ProcessMetric struct {
+	PID         int32   `json:"pid"`
+	Name        string  `json:"name"`
+	CPUPercent  float64 `json:"cpu_percent"`
+	MemoryBytes uint64  `json:"memory_bytes"`
+}
+
+type processSample struct {
+	cpuSeconds float64
+	created    int64
+}
+
+// Collector keeps only the previous sample so rates are calculated without extra polling.
+type Collector struct {
+	previousAt time.Time
+	previousRX uint64
+	previousTX uint64
+	processes  map[int32]processSample
 }
 
 type Payload struct {
@@ -49,6 +77,10 @@ type Payload struct {
 
 // Collect measures the host. diskPath selects the filesystem to report.
 func Collect(ctx context.Context, diskPath string) (Metrics, error) {
+	return new(Collector).Collect(ctx, diskPath)
+}
+
+func (c *Collector) Collect(ctx context.Context, diskPath string) (Metrics, error) {
 	if diskPath == "" {
 		if runtime.GOOS == "windows" {
 			diskPath = filepath.VolumeName(os.Getenv("SystemRoot")) + `\`
@@ -85,9 +117,98 @@ func Collect(ctx context.Context, diskPath string) (Metrics, error) {
 		rx += nic.BytesRecv
 		tx += nic.BytesSent
 	}
-	return Metrics{CPUPercent: percent[0], RAMUsedBytes: ram.Used, RAMTotalBytes: ram.Total,
+	diskCounters, err := disk.IOCountersWithContext(ctx)
+	if err != nil {
+		return Metrics{}, fmt.Errorf("collect disk I/O: %w", err)
+	}
+	var readBytes, writeBytes uint64
+	for _, drive := range diskCounters {
+		readBytes += drive.ReadBytes
+		writeBytes += drive.WriteBytes
+	}
+	metrics := Metrics{CPUPercent: percent[0], RAMUsedBytes: ram.Used, RAMTotalBytes: ram.Total,
 		RAMPercent: ram.UsedPercent, DiskFreeBytes: storage.Free, DiskUsedPercent: storage.UsedPercent,
-		NetworkRXBytes: rx, NetworkTXBytes: tx}, nil
+		NetworkRXBytes: rx, NetworkTXBytes: tx, DiskReadBytes: readBytes, DiskWriteBytes: writeBytes}
+	now := time.Now()
+	if elapsed := now.Sub(c.previousAt).Seconds(); !c.previousAt.IsZero() && elapsed > 0 {
+		if rx >= c.previousRX {
+			metrics.NetworkRXBytesPerSecond = float64(rx-c.previousRX) / elapsed
+		}
+		if tx >= c.previousTX {
+			metrics.NetworkTXBytesPerSecond = float64(tx-c.previousTX) / elapsed
+		}
+	}
+	c.collectProcesses(ctx, now, &metrics)
+	c.previousAt, c.previousRX, c.previousTX = now, rx, tx
+	return metrics, nil
+}
+
+func (c *Collector) collectProcesses(ctx context.Context, now time.Time, metrics *Metrics) {
+	processes, err := process.ProcessesWithContext(ctx)
+	if err != nil {
+		return
+	}
+	previous := c.processes
+	current := make(map[int32]processSample, len(processes))
+	type candidate struct {
+		metric  ProcessMetric
+		process *process.Process
+	}
+	all := make([]candidate, 0, len(processes))
+	for _, p := range processes {
+		if ctx.Err() != nil {
+			break
+		}
+		created, err := p.CreateTimeWithContext(ctx)
+		if err != nil {
+			continue
+		}
+		times, err := p.TimesWithContext(ctx)
+		if err != nil {
+			continue
+		}
+		cpuSeconds := times.User + times.System
+		current[p.Pid] = processSample{cpuSeconds: cpuSeconds, created: created}
+		var cpuPercent float64
+		if old, ok := previous[p.Pid]; ok && old.created == created {
+			elapsed := now.Sub(c.previousAt).Seconds()
+			if elapsed > 0 && cpuSeconds >= old.cpuSeconds {
+				cpuPercent = (cpuSeconds - old.cpuSeconds) / elapsed * 100
+			}
+		}
+		memory, err := p.MemoryInfoWithContext(ctx)
+		if err != nil || memory == nil {
+			continue
+		}
+		all = append(all, candidate{metric: ProcessMetric{PID: p.Pid, CPUPercent: cpuPercent, MemoryBytes: memory.RSS}, process: p})
+	}
+	c.processes = current
+	fill := func(byCPU bool) []ProcessMetric {
+		sort.Slice(all, func(i, j int) bool {
+			if byCPU && all[i].metric.CPUPercent != all[j].metric.CPUPercent {
+				return all[i].metric.CPUPercent > all[j].metric.CPUPercent
+			}
+			if !byCPU && all[i].metric.MemoryBytes != all[j].metric.MemoryBytes {
+				return all[i].metric.MemoryBytes > all[j].metric.MemoryBytes
+			}
+			return all[i].metric.PID < all[j].metric.PID
+		})
+		result := make([]ProcessMetric, 0, 5)
+		for _, item := range all {
+			if len(result) == 5 {
+				break
+			}
+			name, err := item.process.NameWithContext(ctx)
+			if err != nil {
+				continue
+			}
+			item.metric.Name = name
+			result = append(result, item.metric)
+		}
+		return result
+	}
+	metrics.TopCPUProcesses = fill(true)
+	metrics.TopMemoryProcesses = fill(false)
 }
 
 func nonNil(err error) error {

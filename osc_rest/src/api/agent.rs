@@ -1,3 +1,7 @@
+use crate::{
+    domain::{pam::vault::VaultKey, telemetry::ingest_handler::Telemetry},
+    infrastructure::telemetry::write_batch,
+};
 use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, State},
@@ -14,6 +18,7 @@ use uuid::Uuid;
 #[derive(Clone)]
 struct AgentState {
     db: PgPool,
+    vault: Option<Arc<VaultKey>>,
     secrets: Arc<HashMap<String, String>>,
 }
 
@@ -21,34 +26,14 @@ struct AgentState {
 struct Assignment {
     #[serde(skip)]
     server_id: Uuid,
+    #[serde(skip)]
+    encrypted_key: Option<String>,
     agent_id: String,
     company_id: Uuid,
     area_id: Uuid,
     store_id: String,
     company_code: String,
     area_code: String,
-}
-
-#[derive(Deserialize)]
-struct Telemetry {
-    agent_id: String,
-    company_id: Uuid,
-    area_id: Uuid,
-    store_id: String,
-    company_code: String,
-    area_code: String,
-    timestamp: String,
-    metrics: Metrics,
-}
-
-#[derive(Deserialize)]
-struct Metrics {
-    cpu_percent: f64,
-    ram_used_bytes: i64,
-    ram_total_bytes: i64,
-    disk_used_percent: f64,
-    network_rx_bytes: i64,
-    network_tx_bytes: i64,
 }
 
 pub fn router(db: PgPool, secrets: &str) -> Result<Router, &'static str> {
@@ -63,24 +48,61 @@ pub fn router(db: PgPool, secrets: &str) -> Result<Router, &'static str> {
     {
         return Err("invalid agent credentials");
     }
+    let vault = std::env::var("PAM_ENCRYPTION_KEY")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(|value| VaultKey::from_base64(&value).map(Arc::new))
+        .transpose()?;
     Ok(Router::new()
         .route("/api/v1/agent/tenant-context", get(tenant_context))
         .route("/api/v1/telemetry/agent", post(ingest))
-        .layer(DefaultBodyLimit::max(8192))
+        .layer(DefaultBodyLimit::max(512 * 1024))
         .with_state(AgentState {
             db,
+            vault,
             secrets: Arc::new(secrets),
         }))
 }
 
 impl AgentState {
+    fn signing_key(&self, assignment: &Assignment) -> Result<hmac::Key, StatusCode> {
+        if let Some(envelope) = &assignment.encrypted_key {
+            let vault = self.vault.as_ref().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+            let scope = format!("agent/{}/hmac", assignment.server_id);
+            let secret = vault
+                .open(envelope, &scope)
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            if secret.len() < 32 {
+                return Err(StatusCode::SERVICE_UNAVAILABLE);
+            }
+            return Ok(hmac::Key::new(hmac::HMAC_SHA256, &secret));
+        }
+        let secret = self
+            .secrets
+            .get(&assignment.agent_id)
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        Ok(hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes()))
+    }
+
     async fn assignment(&self, id: &str) -> Result<Assignment, StatusCode> {
         let mut tx = crate::infrastructure::area_scope::for_agent(&self.db, id)
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        let row = sqlx::query_as::<_, (Uuid, String, Uuid, Uuid, String, String, String)>(
+        let row = sqlx::query_as::<
+            _,
+            (
+                Uuid,
+                String,
+                Uuid,
+                Uuid,
+                String,
+                String,
+                String,
+                Option<String>,
+            ),
+        >(
             "SELECT s.server_id, s.agent_node_id AS agent_id, s.company_id, s.area_id,
-                    ''::text AS store_id, c.company_code, a.area_code
+                    ''::text AS store_id, c.company_code, a.area_code, cfg.hmac_secret_enc
              FROM dat_server s
              JOIN dat_company c ON c.company_id=s.company_id AND c.is_active
              JOIN dat_area a ON a.area_id=s.area_id AND a.company_id=s.company_id AND a.is_active
@@ -95,9 +117,19 @@ impl AgentState {
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         row.map(
-            |(server_id, agent_id, company_id, area_id, store_id, company_code, area_code)| {
+            |(
+                server_id,
+                agent_id,
+                company_id,
+                area_id,
+                store_id,
+                company_code,
+                area_code,
+                encrypted_key,
+            )| {
                 Assignment {
                     server_id,
+                    encrypted_key,
                     agent_id,
                     company_id,
                     area_id,
@@ -107,7 +139,7 @@ impl AgentState {
                 }
             },
         )
-        .ok_or(StatusCode::FORBIDDEN)
+        .ok_or(StatusCode::UNAUTHORIZED)
     }
 }
 
@@ -123,14 +155,14 @@ async fn tenant_context(
     let (Some(id), Some(token)) = (id, token) else {
         return Err(StatusCode::UNAUTHORIZED);
     };
-    let key = state.secrets.get(id).ok_or(StatusCode::UNAUTHORIZED)?;
+    let assignment = state.assignment(id).await?;
     // Verifikasi digest berukuran tetap agar perbandingan tidak bergantung pada panjang token.
-    let verifier = hmac::Key::new(hmac::HMAC_SHA256, key.as_bytes());
+    let verifier = state.signing_key(&assignment)?;
     let candidate = hmac::Key::new(hmac::HMAC_SHA256, token.as_bytes());
     let label = b"omnisight-agent-tenant-context";
     hmac::verify(&verifier, label, hmac::sign(&candidate, label).as_ref())
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
-    Ok(Json(state.assignment(id).await?))
+    Ok(Json(assignment))
 }
 
 async fn ingest(
@@ -138,92 +170,72 @@ async fn ingest(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<StatusCode, StatusCode> {
-    let payload: Telemetry = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
-    let key = state
-        .secrets
-        .get(&payload.agent_id)
-        .ok_or(StatusCode::UNAUTHORIZED)?;
     let signature = headers
         .get("x-agent-signature")
         .and_then(|v| v.to_str().ok())
         .and_then(decode_signature)
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    hmac::verify(
-        &hmac::Key::new(hmac::HMAC_SHA256, key.as_bytes()),
-        &body,
-        &signature,
-    )
-    .map_err(|_| StatusCode::UNAUTHORIZED)?;
-    let assignment = state.assignment(&payload.agent_id).await?;
-    if payload.company_id != assignment.company_id
-        || payload.area_id != assignment.area_id
-        || payload.store_id != assignment.store_id
-        || payload.company_code != assignment.company_code
-        || payload.area_code != assignment.area_code
-    {
-        return Err(StatusCode::FORBIDDEN);
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Payload {
+        Single(Telemetry),
+        Batch(Vec<Telemetry>),
     }
-    let timestamp = chrono::DateTime::parse_from_rfc3339(&payload.timestamp)
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
-    let timestamp = timestamp.timestamp_micros();
+    let samples = match serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)? {
+        Payload::Single(sample) => vec![sample],
+        Payload::Batch(samples) => samples,
+    };
+    if samples.len() > 1024 {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    let first = samples.first().ok_or(StatusCode::BAD_REQUEST)?;
+    let assignment = state.assignment(&first.agent_id).await?;
+    hmac::verify(&state.signing_key(&assignment)?, &body, &signature)
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .as_micros() as i64;
-    let m = payload.metrics;
-    if now.abs_diff(timestamp) > 120_000_000
-        || !(0.0..=100.0).contains(&m.cpu_percent)
-        || !(0.0..=100.0).contains(&m.disk_used_percent)
-        || m.ram_used_bytes < 0
-        || m.ram_total_bytes < m.ram_used_bytes
-        || m.network_rx_bytes < 0
-        || m.network_tx_bytes < 0
-    {
-        return Err(StatusCode::BAD_REQUEST);
+    let mut rows = Vec::with_capacity(samples.len());
+    for sample in &samples {
+        if sample.agent_id != assignment.agent_id
+            || sample.company_id != assignment.company_id
+            || sample.area_id != assignment.area_id
+            || sample.store_id != assignment.store_id
+            || sample.company_code != assignment.company_code
+            || sample.area_code != assignment.area_code
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        rows.push((
+            sample
+                .validated_micros(now)
+                .ok_or(StatusCode::BAD_REQUEST)?,
+            &sample.metrics,
+        ));
     }
-    // Heartbeat dan metrik bergerak maju bersama. Pengulangan paket tidak menulis log kedua.
-    let result = sqlx::query(
-        "WITH accepted AS (
-           INSERT INTO trx_agent_heartbeat (server_id, agent_version, status, last_ping_at)
-           VALUES ($1, 'phase-1', 'ONLINE', to_timestamp($2::double precision / 1000000))
-           ON CONFLICT (server_id) DO UPDATE SET status='ONLINE', last_ping_at=excluded.last_ping_at
-           WHERE trx_agent_heartbeat.last_ping_at < excluded.last_ping_at
-           RETURNING server_id, last_ping_at
-         )
-         INSERT INTO log_agent_telemetry
-           (server_id,cpu_usage_pct,mem_used_bytes,mem_total_bytes,disk_used_pct,
-            network_rx_bytes,network_tx_bytes,created_at)
-         SELECT server_id,$3,$4,$5,$6,$7,$8,last_ping_at FROM accepted",
-    )
-    .bind(assignment.server_id)
-    .bind(timestamp as f64)
-    .bind(m.cpu_percent)
-    .bind(m.ram_used_bytes)
-    .bind(m.ram_total_bytes)
-    .bind(m.disk_used_percent)
-    .bind(m.network_rx_bytes)
-    .bind(m.network_tx_bytes)
-    .execute(&state.db)
-    .await
-    .map_err(|_| {
-        tracing::error!("agent telemetry write failed");
-        StatusCode::SERVICE_UNAVAILABLE
-    })?;
-    if result.rows_affected() == 0 {
+    rows.sort_unstable_by_key(|row| row.0);
+    if rows.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+        return Err(StatusCode::CONFLICT);
+    }
+    if !write_batch(&state.db, assignment.server_id, &rows)
+        .await
+        .map_err(|_| {
+            tracing::error!("agent telemetry write failed");
+            StatusCode::SERVICE_UNAVAILABLE
+        })?
+    {
         return Err(StatusCode::CONFLICT);
     }
     Ok(StatusCode::NO_CONTENT)
 }
 
 fn decode_signature(value: &str) -> Option<[u8; 32]> {
-    if value.len() != 64 || !value.is_ascii() {
-        return None;
-    }
-    let mut result = [0; 32];
-    for (index, byte) in result.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16).ok()?;
-    }
-    Some(result)
+    data_encoding::HEXLOWER_PERMISSIVE
+        .decode(value.as_bytes())
+        .ok()?
+        .try_into()
+        .ok()
 }
 
 pub fn metrics_router(db: PgPool, jwt: &str) -> Result<Router, &'static str> {

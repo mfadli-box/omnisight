@@ -25,6 +25,7 @@ async function handle(request: NextRequest, { params }: { params: Promise<{ reso
   try {
     const url = new URL(endpoint.path, process.env.INTERNAL_API_URL);
     const company = request.headers.get("X-Company-ID");
+    if (resource === "uptime" && !company) return reply({}, 400);
     if (company) {
       if (!z.guid().safeParse(company).success) return reply({}, 400);
       url.searchParams.set("company_id", company);

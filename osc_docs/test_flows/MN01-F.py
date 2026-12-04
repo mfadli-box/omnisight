@@ -2,9 +2,12 @@ import datetime
 import hashlib
 import hmac
 import json
+import sys
 import unittest
 import uuid
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cm01_support import CM01Case
 from phase1_support import request
 
@@ -34,11 +37,18 @@ class AgentTelemetry(CM01Case):
             return request(path, payload=body, headers={"X-Agent-Signature": signature.hexdigest()})[0]
 
         self.assertEqual(send(dict(payload, area_id=str(uuid.uuid4()))), 403)
-        self.assertEqual(send(payload), 204)
-        self.assertEqual(send(payload), 409)
+        second = dict(payload, timestamp=(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=1)).isoformat(),
+                      metrics=dict(cpu_percent=34, ram_used_bytes=1500, ram_total_bytes=2000,
+                                   disk_used_percent=40, network_rx_bytes=90, network_tx_bytes=120))
+        batch = [payload, second]
+        self.assertEqual(send(batch), 204)
+        self.assertEqual(send(batch), 409)
         with self.db.cursor() as cur:
-            cur.execute("SELECT count(*) FROM log_agent_telemetry WHERE server_id=%s", (server,))
-            self.assertEqual(cur.fetchone(), (1,))
+            cur.execute("""SELECT cpu_usage_pct, mem_used_bytes, mem_total_bytes, disk_used_pct,
+                           network_rx_bytes, network_tx_bytes FROM log_agent_telemetry
+                           WHERE server_id=%s ORDER BY created_at""", (server,))
+            self.assertEqual(cur.fetchall(), [(12, 1000, 2000, 20, 45, 60),
+                                              (34, 1500, 2000, 40, 90, 120)])
             cur.execute("SELECT status FROM trx_agent_heartbeat WHERE server_id=%s", (server,))
             self.assertEqual(cur.fetchone(), ("ONLINE",))
 

@@ -10,6 +10,13 @@ pub mod api {
 }
 pub mod application;
 pub mod domain {
+    pub mod network {
+        pub mod nginx_manager;
+    }
+    pub(crate) mod telemetry {
+        pub(crate) mod ingest_handler;
+        pub(crate) mod uptime_poller;
+    }
     pub mod pam {
         pub mod vault;
     }
@@ -27,6 +34,7 @@ pub mod domain {
     }
 }
 pub mod infrastructure {
+    pub(crate) mod telemetry;
     pub(crate) mod area_scope;
     pub mod docker;
     pub mod hris;
@@ -38,8 +46,10 @@ pub mod middleware {
 }
 
 pub mod service {
+    pub mod nginx_generator;
     pub mod directus_client;
     pub mod directus_queue;
     pub mod log_rotator;
     pub mod work_logger;
+    pub mod uptime_checker;
 }

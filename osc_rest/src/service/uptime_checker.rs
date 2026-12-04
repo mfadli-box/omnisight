@@ -1,3 +1,4 @@
+use crate::domain::telemetry::uptime_poller::{certificate_alert, Observation};
 use der::{
     asn1::{AnyRef, GeneralizedTime, UtcTime},
     Decode, Reader, SliceReader, Tag,
@@ -18,15 +19,7 @@ use tokio::{
 use uuid::Uuid;
 
 const PERIOD: Duration = Duration::from_secs(5);
-#[cfg(test)]
 const TIMEOUT: Duration = Duration::from_secs(5);
-
-#[derive(Default, Debug)]
-struct Observation {
-    available: bool,
-    http_status: Option<i16>,
-    ssl_days: Option<i32>,
-}
 
 // Rustls memverifikasi sertifikat sebelum reqwest menyediakan DER sertifikat peer.
 fn expiry_days(cert: &[u8], now: Duration) -> Option<i32> {
@@ -63,6 +56,7 @@ fn expiry_days(cert: &[u8], now: Duration) -> Option<i32> {
 pub(crate) fn endpoint_url(protocol: &str, endpoint: &str) -> Option<Url> {
     let url = match protocol {
         "HTTP" | "HTTPS" => Url::parse(endpoint).ok()?,
+        "TCP" | "ICMP" if endpoint.contains("://") => Url::parse(endpoint).ok()?,
         "TCP" => Url::parse(&format!("tcp://{endpoint}")).ok()?,
         "ICMP" => Url::parse(&format!("icmp://{endpoint}")).ok()?,
         _ => return None,
@@ -103,6 +97,7 @@ async fn probe(
     endpoint: &str,
     allowed: &HashSet<String>,
     timeout: Duration,
+    expected_code: i32,
 ) -> Option<Observation> {
     let url = endpoint_url(protocol, endpoint)?;
     let host = host_name(&url).to_ascii_lowercase();
@@ -136,9 +131,9 @@ async fn probe(
                     expiry_days(cert, SystemTime::now().duration_since(UNIX_EPOCH).ok()?)
                 });
             return Some(Observation {
-                available: (status.is_success() || status.is_redirection())
+                available: (i32::from(status.as_u16()) == expected_code)
                     && (protocol != "HTTPS" || days.is_some()),
-                http_status: Some(status.as_u16() as i16),
+                http_status: Some(status.as_u16() as i32),
                 ssl_days: days,
             });
         }
@@ -162,135 +157,110 @@ async fn probe(
     })
 }
 
-fn transition(previous: &str, failures: i32, obs: &Observation) -> (i32, String) {
-    if obs.available {
-        let status = if obs.ssl_days.is_some_and(|d| d < 14) {
-            "WARNING"
-        } else {
-            "UP"
-        };
-        (0, status.into())
-    } else {
-        let failures = (failures + 1).min(3);
-        (
-            failures,
-            if failures == 3 { "DOWN" } else { previous }.into(),
-        )
-    }
-}
+const DUE: &str = "FROM dat_uptime_target t LEFT JOIN trx_uptime_status s USING(target_id)
+    WHERE t.is_active AND t.target_type IN ('HTTP','HTTPS','TCP','ICMP_PING')
+    AND (s.last_check_at IS NULL OR s.last_check_at <= now() - make_interval(secs => greatest(t.check_interval_s,1)))";
 
 async fn check(db: &PgPool, id: Uuid, allowed: &HashSet<String>) -> Result<(), sqlx::Error> {
     let mut tx = db.begin().await?;
-    let Some(target) = sqlx::query(
-        "SELECT t.*, s.company_id, s.area_id FROM dat_monitor_target t
-        JOIN dat_server s USING (server_id) WHERE t.id=$1 AND t.is_active AND
-        (t.checked_at IS NULL OR t.checked_at <= now() - make_interval(secs => t.interval_seconds))
-        FOR UPDATE OF t SKIP LOCKED",
+    // Ambil lock sebelum membaca status agar replika selalu membaca hasil commit terbaru.
+    let locked: Option<Uuid> = sqlx::query_scalar(
+        "SELECT target_id FROM dat_uptime_target WHERE target_id=$1 FOR UPDATE SKIP LOCKED",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
-    .await?
+    .await?;
+    if locked.is_none() {
+        return Ok(());
+    }
+    let query = format!("SELECT t.*,(SELECT h.response_summary FROM trx_uptime_history h WHERE h.target_id=t.target_id ORDER BY h.checked_at DESC LIMIT 1) AS previous_summary {DUE} AND t.target_id=$1");
+    let Some(target) = sqlx::query(&query)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
     else {
         return Ok(());
     };
-    let started = Instant::now();
-    let timeout = Duration::from_secs(target.get::<i32, _>("timeout_seconds") as u64);
-    let observation = time::timeout(
-        timeout,
+    let kind: &str = target.get("target_type");
+    let protocol = if kind == "ICMP_PING" { "ICMP" } else { kind };
+    let start = Instant::now();
+    let result = time::timeout(
+        TIMEOUT,
         probe(
-            target.get("protocol"),
-            target.get("endpoint"),
+            protocol,
+            target.get("endpoint_url"),
             allowed,
-            timeout,
+            TIMEOUT,
+            target.get("expected_code"),
         ),
     )
-    .await
-    .ok()
-    .flatten()
-    .unwrap_or_default();
-    let elapsed = started.elapsed().as_millis().min(i32::MAX as u128) as i32;
-    record(&mut tx, &target, &observation, elapsed).await?;
-    tx.commit().await
+    .await;
+    let timed_out = result.is_err();
+    let obs = result.ok().flatten().unwrap_or_default();
+    let latency = start.elapsed().as_millis().min(i32::MAX as u128) as i32;
+    record(tx, &target, &obs, latency, timed_out).await
 }
 
 async fn record(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
     target: &sqlx::postgres::PgRow,
-    observation: &Observation,
-    elapsed: i32,
+    obs: &Observation,
+    latency: i32,
+    timed_out: bool,
 ) -> Result<(), sqlx::Error> {
-    let id: Uuid = target.get("id");
-    let (failures, status) = transition(
-        target.get("status"),
-        target.get("consecutive_failures"),
-        observation,
-    );
-    let company: Uuid = target.get("company_id");
-    let area: Uuid = target.get("area_id");
-    let server: Uuid = target.get("server_id");
-    let mut alert: Option<Uuid> = target.get("ssl_alert_id");
-    match (alert, observation.ssl_days) {
-        (None, Some(days)) if days < 14 => {
-            let alert_id: Uuid = sqlx::query_scalar("INSERT INTO trx_alert_history
-                (company_id,area_id,server_id,alert_rule_name,severity,metric_name,threshold_value,actual_value,description)
-                VALUES ($1,$2,$3,'MN02 SSL expiry','WARNING','ssl_days_remaining',14,$4::integer,$5) RETURNING id")
-                .bind(company).bind(area).bind(server).bind(days).bind(format!("Sertifikat target {id} mendekati kedaluwarsa."))
-                .fetch_one(&mut **tx).await?;
-            alert = Some(alert_id);
+    let id: Uuid = target.get("target_id");
+    let kind: &str = target.get("target_type");
+    let warn = target.get("ssl_warn_days");
+    let critical = target.get("ssl_crit_days");
+    let alert = certificate_alert(obs.ssl_days, warn, critical);
+    let status = if timed_out {
+        "TIMEOUT"
+    } else if !obs.available {
+        "DOWN"
+    } else {
+        alert.unwrap_or("UP")
+    };
+    sqlx::query("INSERT INTO trx_uptime_status(target_id,is_up,latency_ms,http_status_code,ssl_days_remaining,last_check_at)
+        VALUES ($1,$2,$3,$4,$5,now()) ON CONFLICT(target_id) DO UPDATE SET is_up=excluded.is_up,
+        latency_ms=excluded.latency_ms,http_status_code=excluded.http_status_code,ssl_days_remaining=excluded.ssl_days_remaining,last_check_at=excluded.last_check_at")
+        .bind(id).bind(obs.available).bind(latency).bind(obs.http_status).bind(obs.ssl_days).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO trx_uptime_history(target_id,is_up,latency_ms,response_summary) VALUES ($1,$2,$3,$4)")
+        .bind(id).bind(obs.available).bind(latency).bind(alert.unwrap_or(status)).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO log_uptime_check(target_id,check_type,status,response_time_ms,http_status_code,ssl_days_remaining)
+        VALUES ($1,$2,$3,$4,$5,$6)").bind(id).bind(kind).bind(status).bind(latency).bind(obs.http_status).bind(obs.ssl_days).execute(&mut *tx).await?;
+    // Setiap probe gagal mewakili satu interval downtime. Pertahankan estimasi
+    // sebelumnya jika operator mengubah interval pada hari yang sama.
+    let downtime = if obs.available {
+        0
+    } else {
+        target.get::<i32, _>("check_interval_s").clamp(1, 86400)
+    };
+    sqlx::query("INSERT INTO trx_uptime_summary_daily AS d (target_id,summary_date,availability_pct,avg_latency_ms,total_downtime_s)
+        SELECT $1,(now() AT TIME ZONE 'UTC')::date,100*avg(is_up::integer),round(avg(latency_ms))::integer,$2
+        FROM trx_uptime_history WHERE target_id=$1 AND checked_at >= (date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
+        AND checked_at < ((date_trunc('day',now() AT TIME ZONE 'UTC') + interval '1 day') AT TIME ZONE 'UTC')
+        ON CONFLICT(summary_date,target_id) DO UPDATE SET availability_pct=excluded.availability_pct,
+        avg_latency_ms=excluded.avg_latency_ms,total_downtime_s=least(86400,d.total_downtime_s+excluded.total_downtime_s)")
+        .bind(id).bind(downtime).execute(&mut *tx).await?;
+    if let Some(level) = alert {
+        if Some(level) != target.get::<Option<&str>, _>("previous_summary") {
+            let event = serde_json::json!({"target_id":id,"severity":level,"ssl_days_remaining":obs.ssl_days});
             sqlx::query("SELECT pg_notify('mn02_ssl_expiry',$1)")
-                .bind(alert_id.to_string())
-                .execute(&mut **tx)
+                .bind(event.to_string())
+                .execute(&mut *tx)
                 .await?;
         }
-        (Some(alert_id), Some(days)) if days >= 14 => {
-            sqlx::query(
-                "UPDATE trx_alert_history SET status='RESOLVED',resolved_at=now() WHERE id=$1",
-            )
-            .bind(alert_id)
-            .execute(&mut **tx)
-            .await?;
-            alert = None;
-        }
-        _ => {}
     }
-    sqlx::query(
-        "UPDATE dat_monitor_target SET status=$2,consecutive_failures=$3,ssl_alert_id=$4,
-        checked_at=statement_timestamp() WHERE id=$1",
-    )
-    .bind(id)
-    .bind(status)
-    .bind(failures)
-    .bind(alert)
-    .execute(&mut **tx)
-    .await?;
-    sqlx::query("INSERT INTO log_uptime_check (target_id,checked_at,available,latency_ms,http_status,ssl_days_remaining)
-        SELECT id,checked_at,$2,$3,$4,$5 FROM dat_monitor_target WHERE id=$1")
-        .bind(id).bind(observation.available).bind(elapsed).bind(observation.http_status).bind(observation.ssl_days)
-        .execute(&mut **tx).await?;
-    sqlx::query("INSERT INTO trx_summary_daily AS d
-        (summary_date,company_id,area_id,server_id,uptime_checks,uptime_successes,uptime_percentage)
-        SELECT (checked_at AT TIME ZONE 'UTC')::date,$2,$3,$4,1,$5::integer,100*$5::integer
-        FROM dat_monitor_target WHERE id=$1
-        ON CONFLICT (summary_date,company_id,area_id,server_id) DO UPDATE SET uptime_checks=d.uptime_checks+1,
-        uptime_successes=d.uptime_successes+excluded.uptime_successes,
-        uptime_percentage=100.0*(d.uptime_successes+excluded.uptime_successes)/(d.uptime_checks+1)")
-        .bind(id).bind(company).bind(area).bind(server).bind(i32::from(observation.available)).execute(&mut **tx).await?;
-    Ok(())
+    tx.commit().await
 }
 
 async fn poll(db: &PgPool, allowed: &HashSet<String>) -> Result<(), sqlx::Error> {
-    sqlx::query("SELECT mn02_prepare_partitions()")
-        .execute(db)
-        .await?;
-    let targets: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM dat_monitor_target WHERE is_active AND (checked_at IS NULL OR checked_at <= now() - make_interval(secs => interval_seconds)) ORDER BY checked_at NULLS FIRST",
-    )
-    .fetch_all(db)
-    .await?;
+    let query = format!("SELECT t.target_id {DUE} ORDER BY s.last_check_at NULLS FIRST");
+    let targets: Vec<Uuid> = sqlx::query_scalar(&query).fetch_all(db).await?;
     stream::iter(targets)
         .for_each_concurrent(4, |id| async move {
             if let Err(error) = check(db, id, allowed).await {
-                tracing::error!(%id, %error, "uptime check transaction failed");
+                tracing::error!(%id,%error,"uptime check transaction failed");
             }
         })
         .await;
@@ -308,35 +278,24 @@ pub async fn run(db: PgPool) {
     loop {
         interval.tick().await;
         if let Err(error) = poll(&db, &allowed).await {
-            tracing::error!(%error, "uptime poll failed");
+            tracing::error!(%error,"uptime poll failed");
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use tokio::net::TcpListener;
-
     #[test]
-    fn reads_leaf_expiry_and_ssl_threshold() {
-        let leaf = include_bytes!("../../tests/fixtures/mn02-leaf.der");
-        let expiry = 1_798_207_427;
-        for (seconds, days, status) in [
-            (14 * 86400, 14, "UP"),
-            (14 * 86400 - 1, 13, "WARNING"),
-            (1, 0, "WARNING"),
-        ] {
-            let remaining = expiry_days(leaf, Duration::from_secs(expiry - seconds));
-            assert_eq!(remaining, Some(days));
-            let observation = Observation {
-                available: true,
-                ssl_days: remaining,
-                ..Default::default()
-            };
-            assert_eq!(transition("DOWN", 3, &observation), (0, status.into()));
+    fn reads_expiry_from_der() {
+        let cert = include_bytes!("../../tests/fixtures/isrg-root-x1.der");
+        // ISRG Root X1: notAfter 2035-06-04 11:04:38 UTC.
+        let expiry = 2064567878;
+        for (seconds_before, days) in [(86400, 1), (86399, 0), (-1, -1)] {
+            let now = Duration::from_secs((expiry - seconds_before) as u64);
+            assert_eq!(expiry_days(cert, now), Some(days));
         }
-        assert_eq!(expiry_days(&leaf[..40], Duration::ZERO), None);
+        assert_eq!(expiry_days(&cert[..40], Duration::ZERO), None);
     }
 
     #[tokio::test]
@@ -355,21 +314,23 @@ mod tests {
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let allowed = HashSet::from([address.ip().to_string()]);
         let endpoint = format!("http://{address}/");
-        let redirect = probe("HTTP", &endpoint, &allowed, TIMEOUT).await.unwrap();
+        let redirect = probe("HTTP", &endpoint, &allowed, TIMEOUT, 307)
+            .await
+            .unwrap();
         assert!(redirect.available);
         assert_eq!(redirect.http_status, Some(307));
-        let failed = probe("HTTP", &format!("{endpoint}failed"), &allowed, TIMEOUT)
+        let failed = probe("HTTP", &format!("{endpoint}failed"), &allowed, TIMEOUT, 307)
             .await
             .unwrap();
         assert!(!failed.available);
         assert_eq!(failed.http_status, Some(503));
         assert!(
-            probe("TCP", &address.to_string(), &allowed, TIMEOUT)
+            probe("TCP", &address.to_string(), &allowed, TIMEOUT, 307)
                 .await
                 .unwrap()
                 .available
         );
-        assert!(probe("HTTP", &endpoint, &HashSet::new(), TIMEOUT)
+        assert!(probe("HTTP", &endpoint, &HashSet::new(), TIMEOUT, 200)
             .await
             .is_none());
         task.abort();
@@ -380,7 +341,7 @@ mod tests {
     async fn icmp_loopback() {
         let allowed = HashSet::from(["127.0.0.1".to_owned()]);
         assert!(
-            time::timeout(TIMEOUT, probe("ICMP", "127.0.0.1", &allowed, TIMEOUT))
+            time::timeout(TIMEOUT, probe("ICMP", "127.0.0.1", &allowed, TIMEOUT, 307))
                 .await
                 .unwrap()
                 .unwrap()
@@ -388,101 +349,65 @@ mod tests {
         );
     }
 
-    #[test]
-    fn third_failure_then_recovery() {
-        let failed = Observation::default();
-        let (mut failures, mut status) = (0, "UP".to_string());
-        for expected in ["UP", "UP", "DOWN", "DOWN"] {
-            (failures, status) = transition(&status, failures, &failed);
-            assert_eq!(status, expected);
-        }
-        let recovered = Observation {
-            available: true,
-            ..Default::default()
-        };
-        assert_eq!(transition(&status, failures, &recovered), (0, "UP".into()));
-    }
-
     #[sqlx::test(migrations = false)]
     #[ignore = "Memerlukan PostgreSQL sementara melalui DATABASE_URL"]
-    async fn persists_checks_across_pollers(db: PgPool) -> sqlx::Result<()> {
+    async fn persists_uptime_and_signals_tls_changes(db: PgPool) -> sqlx::Result<()> {
         for migration in [
-            include_str!("../../../osc_base/migrations/01_data_master.sql"),
-            include_str!("../../../osc_base/migrations/02_data_transaction.sql"),
-            include_str!("../../migrations/mn02_uptime.sql"),
-            include_str!("../../migrations/mn02_uptime_settings.sql"),
+            include_str!("../../../osc_base/init/01_dat.sql"),
+            include_str!("../../../osc_base/init/02_tsx.sql"),
+            include_str!("../../../osc_base/init/03_log.sql"),
         ] {
             sqlx::raw_sql(migration).execute(&db).await?;
         }
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let allowed = HashSet::from([address.ip().to_string()]);
-        let id:Uuid = sqlx::query_scalar("WITH c AS (INSERT INTO dat_company(company_code,company_name)
-            VALUES ('MN','Monitor') RETURNING company_id),
-            a AS (INSERT INTO dat_area(company_id,area_code,area_name) SELECT company_id,'MN','MN' FROM c
-            RETURNING area_id,company_id),
-            s AS (INSERT INTO dat_server(company_id,area_id,server_hostname,ip_address)
-            SELECT company_id,area_id,'local','127.0.0.1' FROM a RETURNING server_id)
-            INSERT INTO dat_monitor_target(server_id,protocol,endpoint) SELECT server_id,'TCP',$1 FROM s RETURNING id")
-            .bind(address.to_string()).fetch_one(&db).await?;
-        tokio::try_join!(poll(&db, &allowed), poll(&db, &allowed))?;
+        let allowed = HashSet::from(["127.0.0.1".to_owned()]);
+        let id: Uuid = sqlx::query_scalar("WITH c AS (
+            INSERT INTO dat_company(company_code,company_name) VALUES ('MN','Monitor') RETURNING company_id)
+            INSERT INTO dat_uptime_target(company_id,target_name,target_type,endpoint_url)
+            SELECT company_id,'MN02','TCP',$1 FROM c RETURNING target_id")
+            .bind(listener.local_addr().unwrap().to_string()).fetch_one(&db).await?;
+        tokio::try_join!(check(&db, id, &allowed), check(&db, id, &allowed))?;
         drop(listener);
-        for expected in ["UP", "UP", "DOWN"] {
-            sqlx::query(
-                "UPDATE dat_monitor_target SET checked_at=now()-interval '2 minutes' WHERE id=$1",
-            )
-            .bind(id)
-            .execute(&db)
-            .await?;
-            check(&db, id, &allowed).await?;
-            let status: String =
-                sqlx::query_scalar("SELECT status FROM dat_monitor_target WHERE id=$1")
-                    .bind(id)
-                    .fetch_one(&db)
-                    .await?;
-            assert_eq!(status, expected);
-        }
-        let history: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM log_uptime_check WHERE target_id=$1")
-                .bind(id)
-                .fetch_one(&db)
-                .await?;
-        assert_eq!(history, 4);
-        let summary:(i64,i64,i32) = sqlx::query_as("SELECT uptime_checks,uptime_successes,uptime_percentage::integer FROM trx_summary_daily").fetch_one(&db).await?;
-        assert_eq!(summary, (4, 1, 25));
-        let mut notifications = sqlx::postgres::PgListener::connect_with(&db).await?;
-        notifications.listen("mn02_ssl_expiry").await?;
-        for days in [13, 12, 14] {
+        sqlx::query("UPDATE trx_uptime_status SET last_check_at=now()-interval '2 minutes' WHERE target_id=$1")
+            .bind(id).execute(&db).await?;
+        check(&db, id, &allowed).await?;
+        let row: (bool,i32,i32,i64) = sqlx::query_as(
+            "SELECT is_up,availability_pct::int,total_downtime_s,
+            (SELECT count(*) FROM trx_uptime_history WHERE target_id=$1)
+            FROM trx_uptime_status JOIN trx_uptime_summary_daily USING(target_id) WHERE target_id=$1")
+            .bind(id).fetch_one(&db).await?;
+        assert_eq!(row, (false, 50, 60, 2));
+        let mut events = sqlx::postgres::PgListener::connect_with(&db).await?;
+        events.listen("mn02_ssl_expiry").await?;
+        for days in [30, 29, 7] {
             let mut tx = db.begin().await?;
             let row = sqlx::query(
-                "SELECT t.*,s.company_id,s.area_id FROM dat_monitor_target t
-                JOIN dat_server s USING(server_id) WHERE t.id=$1 FOR UPDATE OF t",
+                "SELECT t.*, (SELECT response_summary FROM trx_uptime_history
+                WHERE target_id=t.target_id ORDER BY checked_at DESC LIMIT 1) AS previous_summary
+                FROM dat_uptime_target t WHERE target_id=$1",
             )
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
             record(
-                &mut tx,
+                tx,
                 &row,
                 &Observation {
                     available: true,
                     http_status: Some(200),
                     ssl_days: Some(days),
                 },
-                10,
+                1,
+                false,
             )
             .await?;
-            tx.commit().await?;
         }
-        let alerts: Vec<(Uuid, String)> = sqlx::query_as("SELECT id,status FROM trx_alert_history")
-            .fetch_all(&db)
-            .await?;
-        assert_eq!(alerts.len(), 1);
-        assert_eq!(alerts[0].1, "RESOLVED");
-        let event = time::timeout(TIMEOUT, notifications.recv())
-            .await
-            .unwrap()?;
-        assert_eq!(event.payload(), alerts[0].0.to_string());
+        for (days, level) in [(30, "CERT_WARNING"), (7, "CERT_CRITICAL")] {
+            let event = time::timeout(TIMEOUT, events.recv()).await.unwrap()?;
+            let data: serde_json::Value = serde_json::from_str(event.payload()).unwrap();
+            assert_eq!(data["ssl_days_remaining"], days);
+            assert_eq!(data["severity"], level);
+        }
         Ok(())
     }
 }

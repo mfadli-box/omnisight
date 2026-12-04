@@ -1,10 +1,10 @@
-use sqlx::PgPool;
+use crate::domain::network::nginx_manager::{Vhost, HTTP_MAP, WEBROOT};
+use sqlx::{PgPool, Row};
 use std::{
     collections::HashSet,
     error::Error,
     fs::{self, File},
     io::{self, Write},
-    net::{IpAddr, SocketAddr},
     path::Path,
     process::Command,
 };
@@ -13,53 +13,6 @@ use tempfile::NamedTempFile;
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 const CONFIG: &str = "/etc/nginx/conf.d/omnisight.conf";
 const LIVE: &str = "/etc/letsencrypt/live";
-
-fn render(
-    domain: &str,
-    upstream: SocketAddr,
-    allowed: &HashSet<SocketAddr>,
-    live: &Path,
-) -> Result<String> {
-    let valid_domain = !domain.is_empty()
-        && domain.len() <= 253
-        && domain.split('.').all(|label| {
-            !label.is_empty()
-                && label.len() <= 63
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-                && label
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        });
-    if !valid_domain || !allowed.contains(&upstream) || upstream.port() == 0 {
-        return Err("invalid proxy domain or unapproved upstream".into());
-    }
-    let cert = live.join(domain);
-    let cert = cert.display();
-    Ok(format!(
-        r#"server {{
-    listen 443 ssl;
-    server_name {domain};
-    ssl_certificate {cert}/fullchain.pem;
-    ssl_certificate_key {cert}/privkey.pem;
-    ssl_protocols TLSv1.2 TLSv1.3;
-    add_header X-Frame-Options SAMEORIGIN always;
-    add_header X-Content-Type-Options nosniff always;
-    add_header X-XSS-Protection "1; mode=block" always;
-
-    location / {{
-        proxy_pass http://{upstream};
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_hide_header X-Frame-Options;
-        proxy_hide_header X-Content-Type-Options;
-        proxy_hide_header X-XSS-Protection;
-    }}
-}}
-"#
-    ))
-}
 
 fn install(config: &Path, contents: &[u8]) -> io::Result<()> {
     let mut staged = NamedTempFile::new_in(config.parent().unwrap())?;
@@ -90,7 +43,7 @@ fn apply(
     Ok(())
 }
 
-pub async fn sync(pool: &PgPool, allowed: &HashSet<SocketAddr>) -> Result<()> {
+pub async fn sync(pool: &PgPool, allowed: &HashSet<String>, email: &str) -> Result<()> {
     let config = Path::new(CONFIG);
     let lock = File::options()
         .create(true)
@@ -98,46 +51,87 @@ pub async fn sync(pool: &PgPool, allowed: &HashSet<SocketAddr>) -> Result<()> {
         .write(true)
         .open(config.with_extension("lock"))?;
     lock.try_lock()?;
-    let hosts = sqlx::query_as::<_, (String, String, i32)>(
-        "SELECT domain_name, host(upstream_address), upstream_port FROM dat_proxy_host WHERE is_active ORDER BY domain_name",
-    ).fetch_all(pool).await?;
-    let mut contents = String::new();
-    for (domain, address, port) in hosts {
-        let upstream = SocketAddr::new(address.parse::<IpAddr>()?, port.try_into()?);
-        contents.push_str(&render(&domain, upstream, allowed, Path::new(LIVE))?);
+    let rows = sqlx::query(
+        "SELECT domain_name, forward_scheme, forward_host, forward_port, ssl_forced, hsts_enabled,
+                websocket_support, block_exploits, custom_nginx_config
+         FROM dat_nginx_vhost WHERE is_active ORDER BY domain_name",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut contents = String::from(HTTP_MAP);
+    let mut domains = Vec::new();
+    for row in rows {
+        let vhost = Vhost {
+            domain: row.try_get("domain_name")?,
+            scheme: row.try_get("forward_scheme")?,
+            host: row.try_get("forward_host")?,
+            port: row.try_get::<i32, _>("forward_port")?.try_into()?,
+            redirect: row.try_get("ssl_forced")?,
+            hsts: row.try_get("hsts_enabled")?,
+            websocket: row.try_get("websocket_support")?,
+            block_exploits: row.try_get("block_exploits")?,
+        };
+        let custom: Option<&str> = row.try_get("custom_nginx_config")?;
+        if custom.is_some_and(|text| !text.trim().is_empty()) {
+            return Err("custom nginx directives are unsupported".into());
+        }
+        contents.push_str(&vhost.render(allowed, Path::new(LIVE))?);
+        domains.push(vhost.domain.to_owned());
     }
-    tokio::task::spawn_blocking(move || {
+    let email = email.to_owned();
+    tokio::task::spawn_blocking(move || -> io::Result<()> {
         let _lock = lock;
-        apply(config, &contents, |args| {
-            let status = Command::new("nginx")
-                .args(args)
-                .args(["-c", "/etc/nginx/nginx.conf"])
-                .status()?;
-            if status.success() {
-                Ok(())
-            } else {
-                Err(io::Error::other(format!(
-                    "nginx {args:?} failed ({status})"
-                )))
-            }
-        })
+        for domain in domains {
+            command(
+                "certbot",
+                &[
+                    "certonly",
+                    "--webroot",
+                    "--webroot-path",
+                    WEBROOT,
+                    "--non-interactive",
+                    "--agree-tos",
+                    "--email",
+                    &email,
+                    "--keep-until-expiring",
+                    "--cert-name",
+                    &domain,
+                    "-d",
+                    &domain,
+                ],
+            )?;
+        }
+        apply(config, &contents, |args| command("nginx", args))
     })
     .await??;
     Ok(())
 }
 
+fn command(program: &str, args: &[&str]) -> io::Result<()> {
+    let status = Command::new(program).args(args).status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!("{program} failed ({status})")))
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn template(domain: &str, port: u16, live: &Path) -> Result<String> {
-        let allowed = "[::1]:8080".parse::<SocketAddr>()?;
-        render(
+        Vhost {
             domain,
-            SocketAddr::new(allowed.ip(), port),
-            &HashSet::from([allowed]),
-            live,
-        )
+            scheme: "http",
+            host: "::1",
+            port,
+            redirect: true,
+            hsts: true,
+            websocket: true,
+            block_exploits: true,
+        }
+        .render(&HashSet::from(["[::1]:8080".to_owned()]), live)
+        .map_err(Into::into)
     }
 
     #[test]
@@ -147,7 +141,8 @@ mod tests {
             "add_header X-Frame-Options SAMEORIGIN always;",
             "add_header X-Content-Type-Options nosniff always;",
             "add_header X-XSS-Protection \"1; mode=block\" always;",
-            "ssl_protocols TLSv1.2 TLSv1.3;",
+            "ssl_protocols TLSv1.3;",
+            "add_header Strict-Transport-Security \"max-age=31536000\" always;",
             "ssl_certificate /etc/letsencrypt/live/app.example.test/fullchain.pem;",
             "ssl_certificate_key /etc/letsencrypt/live/app.example.test/privkey.pem;",
             "proxy_pass http://[::1]:8080;",
@@ -228,7 +223,10 @@ mod tests {
         assert!(keypair.status.success());
         fs::write(
             dir.path().join("managed.conf"),
-            template("app.example.test", 8080, dir.path())?,
+            format!(
+                "{HTTP_MAP}{}",
+                template("app.example.test", 8080, dir.path())?
+            ),
         )?;
         fs::write(dir.path().join("nginx.conf"), "error_log stderr; pid nginx.pid; events {} http { access_log off; client_body_temp_path body; proxy_temp_path proxy; fastcgi_temp_path fastcgi; uwsgi_temp_path uwsgi; scgi_temp_path scgi; include managed.conf; }")?;
         let status = Command::new("nginx")

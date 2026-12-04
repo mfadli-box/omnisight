@@ -68,13 +68,34 @@ func TestEndpointRequiresHTTPS(t *testing.T) {
 }
 
 func TestCollectHostMetrics(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	metrics, err := Collect(ctx, "")
+	collector := &Collector{}
+	_, err := collector.Collect(ctx, "")
+	if err != nil {
+		t.Fatalf("collect initial host metrics: %v", err)
+	}
+	metrics, err := collector.Collect(ctx, "")
 	if err != nil {
 		t.Fatalf("collect host metrics: %v", err)
 	}
 	if metrics.CPUPercent < 0 || metrics.CPUPercent > 100 || metrics.RAMPercent < 0 || metrics.RAMPercent > 100 {
 		t.Fatalf("invalid percentages: %+v", metrics)
+	}
+	if len(metrics.TopCPUProcesses) > 5 || len(metrics.TopMemoryProcesses) > 5 {
+		t.Fatalf("too many processes: %+v", metrics)
+	}
+	for i := 1; i < len(metrics.TopCPUProcesses); i++ {
+		if metrics.TopCPUProcesses[i-1].CPUPercent < metrics.TopCPUProcesses[i].CPUPercent {
+			t.Fatal("top CPU processes are not sorted")
+		}
+	}
+	for i := 1; i < len(metrics.TopMemoryProcesses); i++ {
+		if metrics.TopMemoryProcesses[i-1].MemoryBytes < metrics.TopMemoryProcesses[i].MemoryBytes {
+			t.Fatal("top memory processes are not sorted")
+		}
+	}
+	if metrics.NetworkRXBytesPerSecond < 0 || metrics.NetworkTXBytesPerSecond < 0 {
+		t.Fatalf("invalid network throughput: %+v", metrics)
 	}
 }

@@ -19,6 +19,7 @@ SUITES = [
     "test_guard/CM02-G.py",
     "test_guard/SE01-G.py",
     "test_flows/MN01-F.py",
+    "test_guard/MN01-G.py",
     "test_guard/SE02-G.py",
 ]
 
@@ -31,6 +32,7 @@ def main():
     init = ROOT / "osc_base/init"
     mounts = [
         (init / "00_bootstrap.sh", "/docker-entrypoint-initdb.d/00_bootstrap.sh"),
+        (init / "P1-FIX.sql", "/opt/omnisight/init/P1-FIX.sql"),
         (ROOT / "osc_base/migrations/20261204_dat_area_rls.sql", "/opt/omnisight/init/20261204_dat_area_rls.sql"),
         *[(init / filename, f"/opt/omnisight/init/{filename}")
           for filename in ("01_dat.sql", "02_tsx.sql", "03_log.sql")],

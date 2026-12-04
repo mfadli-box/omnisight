@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useTenant } from "@/context/TenantContext";
 import { tenantFetch } from "@/services/tenant";
-import { coreResources, pamInput, type Resource } from "@/validations/core.schema";
+import { coreResources, pamInput } from "@/validations/core.schema";
 
 const views = {
   pam: { title: "Vault PAM", columns: ["Nama", "Protokol", "Host", "Pengguna", "Kredensial"] },
@@ -16,7 +16,7 @@ const percent = (value: number | null) => value === null ? "—" : new Intl.Numb
   style: "percent", maximumFractionDigits: 1,
 }).format(value / 100);
 
-function tableRows(resource: Resource, value: unknown): ReactNode[][] {
+function tableRows(resource: keyof typeof views, value: unknown): ReactNode[][] {
   if (resource === "pam") return coreResources.pam.schema.parse(value).map(entry => [
     safe(entry.title), entry.protocol, entry.host + " (" + entry.port + ")", safe(entry.username),
     [entry.has_password ? "Kata sandi" : "", entry.has_private_key ? "Kunci privat" : ""].filter(Boolean).join(", ") || "—",
@@ -31,7 +31,7 @@ function tableRows(resource: Resource, value: unknown): ReactNode[][] {
   ]);
 }
 
-export function CoreView({ resource }: { resource: Resource }) {
+export function CoreView({ resource }: { resource: keyof typeof views }) {
   const { data } = useTenant();
   const scope = data?.scope ?? null;
   const [revision, refresh] = useState(0);

@@ -1,5 +1,5 @@
-import { CoreView } from "@/components/features/core/CoreView";
+import { AgentMetrics } from "@/components/features/agent-metrics/AgentMetrics";
 
 export default function Page() {
-  return <CoreView resource="agents" />;
+  return <AgentMetrics />;
 }
