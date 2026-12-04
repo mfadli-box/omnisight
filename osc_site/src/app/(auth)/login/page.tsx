@@ -47,7 +47,7 @@ export default function LoginPage() {
       {localLogout && <p role="status">Anda telah keluar dari perangkat ini. Pencabutan sesi server belum terkonfirmasi.</p>}
       {success ? <div className="space-y-4">
         <p>Perusahaan aktif · {success.label}</p>
-        <a className="text-teal-800 underline" href="/cm/audit-trail">Buka Audit Trail</a>
+        <a className="text-teal-800 underline" href="/dashboard">Buka Dashboard</a>
       </div> : <form className="space-y-4" onSubmit={handleSubmit(async values => {
         if (!company || isSubmitting || pending) return;
         setError("");

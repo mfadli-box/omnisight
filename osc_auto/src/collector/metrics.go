@@ -26,12 +26,14 @@ import (
 
 // Metrics contains host-wide, cumulative network counters and current resource use.
 type Metrics struct {
-	CPUPercent     float64 `json:"cpu_percent"`
-	RAMUsedBytes   uint64  `json:"ram_used_bytes"`
-	RAMPercent     float64 `json:"ram_percent"`
-	DiskFreeBytes  uint64  `json:"disk_free_bytes"`
-	NetworkRXBytes uint64  `json:"network_rx_bytes"`
-	NetworkTXBytes uint64  `json:"network_tx_bytes"`
+	CPUPercent      float64 `json:"cpu_percent"`
+	RAMUsedBytes    uint64  `json:"ram_used_bytes"`
+	RAMTotalBytes   uint64  `json:"ram_total_bytes"`
+	RAMPercent      float64 `json:"ram_percent"`
+	DiskFreeBytes   uint64  `json:"disk_free_bytes"`
+	DiskUsedPercent float64 `json:"disk_used_percent"`
+	NetworkRXBytes  uint64  `json:"network_rx_bytes"`
+	NetworkTXBytes  uint64  `json:"network_tx_bytes"`
 }
 
 type Payload struct {
@@ -83,7 +85,9 @@ func Collect(ctx context.Context, diskPath string) (Metrics, error) {
 		rx += nic.BytesRecv
 		tx += nic.BytesSent
 	}
-	return Metrics{percent[0], ram.Used, ram.UsedPercent, storage.Free, rx, tx}, nil
+	return Metrics{CPUPercent: percent[0], RAMUsedBytes: ram.Used, RAMTotalBytes: ram.Total,
+		RAMPercent: ram.UsedPercent, DiskFreeBytes: storage.Free, DiskUsedPercent: storage.UsedPercent,
+		NetworkRXBytes: rx, NetworkTXBytes: tx}, nil
 }
 
 func nonNil(err error) error {
@@ -120,8 +124,8 @@ func (s Sender) Send(ctx context.Context, metrics Metrics) error {
 		return errors.New("tenant context unavailable or stale")
 	}
 	u, err := url.Parse(s.Endpoint)
-	if err != nil || u.Host == "" || u.Scheme != "https" || u.User != nil {
-		return errors.New("telemetry endpoint must be an HTTPS URL without userinfo")
+	if err != nil || u.Host == "" || !config.SecureAgentURL(u) || u.User != nil {
+		return errors.New("telemetry endpoint must use HTTPS or Docker loopback without userinfo")
 	}
 	if u.RawQuery != "" || u.Fragment != "" {
 		return errors.New("telemetry endpoint must not contain query or fragment")

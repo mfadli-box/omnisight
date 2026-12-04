@@ -7,8 +7,8 @@ function reply(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 
-async function handle(request: NextRequest, { params }: { params: { parts?: string[] } }) {
-  const parts = params.parts ?? [];
+async function handle(request: NextRequest, { params }: { params: Promise<{ parts?: string[] }> }) {
+  const parts = (await params).parts ?? [];
   const list = request.method === "GET" && parts.length === 0;
   const detail = request.method === "GET" && parts.length === 1 && workLogId.safeParse(parts[0]).success;
   const force = request.method === "POST" && parts.length === 3 && parts[0] === "queue"

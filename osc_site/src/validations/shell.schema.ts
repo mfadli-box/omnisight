@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const id = z.string().uuid();
+const id = z.guid();
 const label = z.string().trim().min(1).transform(s =>
   s.replace(/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/gi, "[referensi]"));
 export const scopeSchema = z.object({ company_id: id, area_id: id.nullable() }).strict();

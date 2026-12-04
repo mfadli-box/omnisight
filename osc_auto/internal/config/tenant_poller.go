@@ -35,7 +35,7 @@ type Tenant struct {
 
 func (t Tenant) valid(agentID string) bool {
 	return t.AgentID == agentID && uuidPattern.MatchString(t.CompanyID) &&
-		uuidPattern.MatchString(t.AreaID) && uuidPattern.MatchString(t.StoreID) &&
+		uuidPattern.MatchString(t.AreaID) && (t.StoreID == "" || uuidPattern.MatchString(t.StoreID)) &&
 		t.CompanyID != zeroUUID && t.AreaID != zeroUUID && t.StoreID != zeroUUID &&
 		codePattern.MatchString(t.CompanyCode) && codePattern.MatchString(t.AreaCode)
 }
@@ -55,9 +55,9 @@ type Poller struct {
 
 func (p *Poller) Refresh(ctx context.Context) error {
 	u, err := url.Parse(p.Endpoint)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil ||
+	if err != nil || !SecureAgentURL(u) || u.Host == "" || u.User != nil ||
 		u.RawQuery != "" || u.Fragment != "" || u.Path != "/api/v1/agent/tenant-context" {
-		return errors.New("tenant context endpoint must be HTTPS /api/v1/agent/tenant-context")
+		return errors.New("tenant context endpoint must use HTTPS or Docker loopback with /api/v1/agent/tenant-context")
 	}
 	if p.AgentID == "" || p.Token == "" || strings.ContainsAny(p.Token, "\r\n") {
 		return errors.New("agent identity is required")
@@ -137,4 +137,10 @@ func (p *Poller) Run(ctx context.Context, onError func(error)) {
 			}
 		}
 	}
+}
+
+// SecureAgentURL allows cleartext only over the explicitly addressed local loopback.
+func SecureAgentURL(endpoint *url.URL) bool {
+	return endpoint.Scheme == "https" ||
+		(endpoint.Scheme == "http" && endpoint.Hostname() == "127.0.0.1")
 }

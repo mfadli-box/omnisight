@@ -6,13 +6,13 @@ export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
 const empty = (status: number) => new NextResponse(null, { status, headers });
 
-async function handle(request: NextRequest, { params }: { params: { parts?: string[] } }) {
+async function handle(request: NextRequest, { params }: { params: Promise<{ parts?: string[] }> }) {
   const write = request.method === "POST";
-  if ((params.parts ?? []).join("/") !== (write ? "prune" : "")) return empty(404);
+  if (((await params).parts ?? []).join("/") !== (write ? "prune" : "")) return empty(404);
   if (write && request.headers.get("origin") !== (process.env.APP_ORIGIN || request.nextUrl.origin)) return empty(403);
   const token = request.cookies.get("omnisight_session")?.value;
   if (!token) return empty(401);
-  const company = z.string().uuid().safeParse(request.headers.get("X-Company-ID"));
+  const company = z.guid().safeParse(request.headers.get("X-Company-ID"));
   if (!company.success) return empty(400);
   let body: string | undefined;
   if (write) {

@@ -1,5 +1,3 @@
-version: '3.8'
-
 volumes:
   xbase:
     driver: local
@@ -45,6 +43,7 @@ services:
       - ./osc_base/init/01_dat.sql:/opt/omnisight/init/01_dat.sql:ro
       - ./osc_base/init/02_tsx.sql:/opt/omnisight/init/02_tsx.sql:ro
       - ./osc_base/init/03_log.sql:/opt/omnisight/init/03_log.sql:ro
+      - ./osc_base/init/P1-FIX.sql:/opt/omnisight/init/P1-FIX.sql:ro
       - ./osc_base/init/00_bootstrap.sh:/docker-entrypoint-initdb.d/00_bootstrap.sh:ro
     healthcheck:
       test:
@@ -149,6 +148,7 @@ services:
       AGENT_TELEMETRY_SCOPES: ${AGENT_TELEMETRY_SCOPES:-}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET to at least 32 random bytes}
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?Set MFA_ENCRYPTION_KEY to base64 for exactly 32 random bytes}
+      PAM_ENCRYPTION_KEY: ${PAM_ENCRYPTION_KEY:-}
       HRIS_ALLOWED_HOSTS: ${HRIS_ALLOWED_HOSTS:-hris.intranet.local}
       EMAIL_API_ENDPOINT: ${EMAIL_API_ENDPOINT:-}
       EMAIL_API_TOKEN: ${EMAIL_API_TOKEN:-}
@@ -197,6 +197,7 @@ services:
     environment:
       INTERNAL_API_URL: http://osc_rest:8080
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:36665}
+      APP_LOCAL_ORIGIN: ${APP_LOCAL_ORIGIN:-http://localhost:36665}
     depends_on:
       osc_rest: {condition: service_healthy}
     restart: unless-stopped
@@ -213,7 +214,9 @@ services:
     logging: *default-logging
     network_mode: host
     environment:
-      OMNISIGHT_TELEMETRY_URL: ${OMNISIGHT_TELEMETRY_URL:-}
+      OMNISIGHT_TELEMETRY_URL: ${COMPOSE_AGENT_TELEMETRY_URL:-http://127.0.0.1:36664/api/v1/telemetry/agent}
+      OMNISIGHT_TENANT_CONFIG_URL: ${COMPOSE_AGENT_TENANT_CONFIG_URL:-http://127.0.0.1:36664/api/v1/agent/tenant-context}
+      NO_PROXY: 127.0.0.1
       OMNISIGHT_AGENT_ID: ${AGENT_NODE_ID:?Set AGENT_NODE_ID in environment}
       OMNISIGHT_AGENT_SECRET: ${AGENT_SECRET:?Set AGENT_SECRET in environment}
     depends_on:

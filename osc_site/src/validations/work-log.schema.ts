@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const workLogId = z.string().uuid();
+export const workLogId = z.guid();
 const displayText = z.string().transform(value =>
   value.replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, "[referensi]"));
 

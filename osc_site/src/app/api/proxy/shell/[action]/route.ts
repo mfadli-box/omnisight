@@ -1,3 +1,4 @@
+import { trustedOrigin } from "@/services/origin";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { areasSchema, companiesSchema, editSchema, profileSchema, scopeSchema } from "@/validations/shell.schema";
@@ -12,19 +13,19 @@ function reply(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 
-async function handle(req: NextRequest, { params }: { params: { action: string } }) {
-  const action = params.action as keyof typeof routes;
+async function handle(req: NextRequest, { params }: { params: Promise<{ action: string }> }) {
+  const action = (await params).action as keyof typeof routes;
   if (!Object.hasOwn(routes, action)) return reply({}, 404);
   const [method, endpoint] = routes[action];
   if (method !== req.method) return reply({}, 405);
-  const origin = process.env.APP_ORIGIN || req.nextUrl.origin;
-  if (method !== "GET" && req.headers.get("origin") !== origin) return reply({}, 403);
+  const origin = trustedOrigin(req);
+  if (method !== "GET" && !origin) return reply({}, 403);
   const token = req.cookies.get(session)?.value;
   if (!token && action !== "logout") return reply({}, 401);
   const headers = new Headers({ Authorization: "Bearer " + token });
   for (const name of ["X-Company-ID", "X-Area-ID"]) {
     const value = req.headers.get(name);
-    if (value && !z.string().uuid().safeParse(value).success) return reply({}, 400);
+    if (value && !z.guid().safeParse(value).success) return reply({}, 400);
     if (value) headers.set(name, value);
   }
   let body;
@@ -50,7 +51,7 @@ async function handle(req: NextRequest, { params }: { params: { action: string }
         const { data } = z.object({ data: z.object({ access_token: z.string().min(1).optional() }).optional() })
           .parse(await response.json());
         if (data?.access_token) result.cookies.set(session, data.access_token, {
-          httpOnly: true, secure: origin.startsWith("https://"), sameSite: "strict", path: "/", maxAge: 3600,
+          httpOnly: true, secure: origin?.startsWith("https://") ?? true, sameSite: "strict", path: "/", maxAge: 3600,
         });
       }
       return result;

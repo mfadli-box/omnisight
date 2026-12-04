@@ -60,7 +60,11 @@ pub(crate) struct Claims {
     pub(crate) company_id: Uuid,
     pub(crate) role_id: Uuid,
     pub(crate) exp: i64,
-    permissions: HashMap<String, Permissions>,
+    pub(crate) permissions: HashMap<String, Permissions>,
+    pub(crate) sid: Option<Uuid>,
+    pub(crate) area_id: Option<Uuid>,
+    #[serde(default)]
+    pub(crate) mfa: bool,
 }
 
 #[derive(Clone)]
@@ -114,11 +118,26 @@ impl RbacState {
             .map(|jwt| jwt.claims)
     }
 
+    pub(crate) async fn session_active(&self, claims: &Claims) -> Result<bool, sqlx::Error> {
+        let Some(sid) = claims.sid else {
+            return Ok(true);
+        };
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM trx_auth_session
+          WHERE session_id=$1 AND user_id=$2 AND company_id=$3 AND is_active AND expires_at > now())")
+            .bind(sid).bind(claims.user_id).bind(claims.company_id).fetch_one(&self.db).await
+    }
+
     async fn permissions(
         &self,
         claims: &Claims,
         area_id: Option<Uuid>,
     ) -> Result<Option<Permissions>, sqlx::Error> {
+        let mut tx = crate::infrastructure::area_scope::for_user(
+            &self.db,
+            claims.user_id,
+            claims.company_id,
+        )
+        .await?;
         let claimed = claims.permissions.get(self.module);
         let token_allows = |action| claimed.is_some_and(|p| p.allows(action));
         let row = sqlx::query_as::<_, (bool, bool, bool, bool, bool)>(
@@ -148,8 +167,9 @@ impl RbacState {
         .bind(token_allows(Action::Update))
         .bind(token_allows(Action::Delete))
         .bind(token_allows(Action::Execute))
-        .fetch_optional(&self.db)
+        .fetch_optional(&mut *tx)
         .await?;
+        tx.commit().await?;
         Ok(row.map(
             |(can_create, can_read, can_update, can_delete, can_execute)| Permissions {
                 can_create,
@@ -194,6 +214,13 @@ pub async fn authorize(
 ) -> Result<Response, StatusCode> {
     let (mut parts, body) = req.into_parts();
     let denial = if let Some(claims) = state.claims(&parts.headers) {
+        if !state
+            .session_active(&claims)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
         let params = RawPathParams::from_request_parts(&mut parts, &()).await;
         let query = Query::<Vec<(String, String)>>::try_from_uri(&parts.uri);
         let target = params
@@ -207,6 +234,7 @@ pub async fn authorize(
                 )
             });
         if let Some(area_id) = target {
+            let area_id = area_id.or(claims.area_id);
             let permissions = state.permissions(&claims, area_id).await.map_err(|_| {
                 tracing::error!("RBAC permission query failed");
                 StatusCode::SERVICE_UNAVAILABLE

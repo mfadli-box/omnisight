@@ -79,35 +79,36 @@ omnisight/
 
 ### Prasyarat System
 * **Sistem Operasi**: Ubuntu 22.04 LTS / 24.04 LTS
-* **Dependencies**: Docker Engine `v24+`, Docker Compose `v2.20+`, Rust `1.80+`, Go `1.22+`, Node.js `v20+`, Python `3.12+`.
+* **Dependencies**: Docker Engine `v24+`, Docker Compose `v2.20+`, Rust `1.80+`, Go `1.22+`, Node.js `v22+`, Python `3.12+`.
 
-### Quick Start Deployment
+### Menjalankan OmniSight Tahap 1
 
-1. **Setup Stack Container (Docker Compose)**:
+1. Salin `env.example` menjadi `.env` untuk instalasi baru. Isi kredensial runtime dari pengelola rahasia. `PAM_ENCRYPTION_KEY` memerlukan kunci khusus 32 byte dalam Base64. Gunakan kunci Agent yang sama pada `AGENT_SECRET` dan pemetaan `AGENT_HEARTBEAT_SECRETS`; `AGENT_NODE_ID` mengikuti `dat_server.agent_node_id`.
+2. Siapkan jaringan eksternal `blackbox` yang mencakup alamat layanan pada `docker-compose.yml`. Jalankan `docker compose up -d --build --wait` dan periksa `docker compose ps`.
+3. Instalasi baru memerlukan data perusahaan, akun, dan hak akses sebelum login. Muat data master yang disetujui untuk lingkungan tersebut. Dari host Docker, buka [halaman login](http://localhost:36665/login), masuk dengan akun OmniSight, lalu pilih **Buka Dashboard**. Menu muncul sesuai izin akun.
+4. Untuk volume PostgreSQL yang sudah ada, perbarui backend terlebih dahulu lalu terapkan migrasi RLS sekali dengan perintah ini.
+
    ```bash
-   docker compose up -d --build
+   docker compose exec -T osc_base sh -c \
+     'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -1' \
+     < osc_base/migrations/20261204_dat_area_rls.sql
    ```
 
-2. **Verifikasi Status Service**:
-   ```bash
-   docker compose ps
-   ```
+### QA terisolasi
 
-3. **Inisialisasi Database & Seed Master Data**:
-   ```bash
-   docker exec -it osc_base psql -U omnisight_user -d omnisight_db -f osc_base/init/04_seed.sql
-   ```
+Setelah build aplikasi, jalankan QA melalui PostgreSQL Docker sementara. Pastikan port loopback 8080 tersedia untuk backend uji dan siapkan `psycopg` serta `argon2-cffi` di lingkungan Python.
 
-4. **Pengujian Flow & Keamanan**:
-   ```bash
-   # Pengujian Fungsional
-   python3 osc_docs/test_flows/CM01-F.py
-   python3 osc_docs/test_flows/CM02-F.py
+```bash
+cargo build --locked --manifest-path osc_rest/Cargo.toml
+npm --prefix osc_site run build
+python3 osc_docs/test_flows/phase1_docker.py
+```
 
-   # Pengujian Keamanan & Guard
-   python3 osc_docs/test_guard/CM01-G.py
-   python3 osc_docs/test_guard/CM02-G.py
-   ```
+Suite memeriksa sesi melalui BFF, autentikasi HRIS, isolasi tenant dan area, enkripsi vault PAM, pencatatan WAF, dan ingest telemetri Agent.
+
+### Akses data demo
+
+Jika seed demo `CP-HOLDING` dan `AR-HQ` sudah dimuat, jalankan `python3 osc_base/script/demo_phase1.py` dengan `argon2-cffi` tersedia. Skrip mendaftarkan Agent Docker di Head Office Jakarta dan membuat akun peninjau dengan izin baca. Kata sandi acak tersedia di berkas lokal berizin `0600` yang alamatnya ditampilkan oleh skrip. Jalankan `docker compose restart osc_auto` untuk segera memuat penempatan demo.
 
 ---
 

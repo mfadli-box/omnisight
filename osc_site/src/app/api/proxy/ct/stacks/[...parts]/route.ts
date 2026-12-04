@@ -6,15 +6,16 @@ export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
 const empty = (status: number) => new NextResponse(null, { status, headers });
 
-async function handle(request: NextRequest, { params }: { params: { parts: string[] } }) {
-  const [name, action] = params.parts;
+async function handle(request: NextRequest, { params }: { params: Promise<{ parts: string[] }> }) {
+  const { parts } = await params;
+  const [name, action] = parts;
   const write = request.method === "POST";
-  if (!stackName.safeParse(name).success || params.parts.length !== (write ? 2 : 1)
+  if (!stackName.safeParse(name).success || parts.length !== (write ? 2 : 1)
       || (write && !stackAction.safeParse(action).success)) return empty(404);
   if (write && request.headers.get("origin") !== (process.env.APP_ORIGIN || request.nextUrl.origin)) return empty(403);
   const token = request.cookies.get("omnisight_session")?.value;
   if (!token) return empty(401);
-  const company = z.string().uuid().nullable().safeParse(request.headers.get("X-Company-ID"));
+  const company = z.guid().nullable().safeParse(request.headers.get("X-Company-ID"));
   if (!company.success) return empty(400);
 
   let body: string | undefined;
@@ -28,7 +29,7 @@ async function handle(request: NextRequest, { params }: { params: { parts: strin
     body = JSON.stringify(payload.data);
   }
   try {
-    const url = new URL(["/api/v1/ct/stacks", ...params.parts].join("/"), process.env.INTERNAL_API_URL);
+    const url = new URL(["/api/v1/ct/stacks", ...parts].join("/"), process.env.INTERNAL_API_URL);
     if (company.data) url.searchParams.set("company_id", company.data);
     const upstream = await fetch(url, {
       method: request.method, body, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },

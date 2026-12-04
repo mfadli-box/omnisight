@@ -17,8 +17,9 @@ COPY src ./src
 COPY notes ./notes
 
 # Kompilasi binary rilis akhir
-RUN cargo build --locked --release --bin osc-rest && \
-    strip target/release/osc-rest
+RUN --mount=type=cache,target=/app/target,sharing=locked \
+    cargo build --locked --release --bin osc-rest && \
+    mkdir -p /out && cp target/release/osc-rest /out/osc_rest && strip /out/osc_rest
 
 # ==============================================================================
 # Stage 2: Runtime Minimal SecOps Stage
@@ -33,7 +34,7 @@ RUN apk add --no-cache ca-certificates tzdata curl && \
 WORKDIR /app
 
 # Copy binary dari builder stage
-COPY --from=builder /app/target/release/osc-rest /usr/local/bin/osc_rest
+COPY --from=builder /out/osc_rest /usr/local/bin/osc_rest
 COPY src/infrastructure/cm03.sql /app/cm03.sql
 
 # Set kepemilikan berkas ke non-root user

@@ -1,10 +1,10 @@
 import { z } from "zod";
 
 export const auditActions = ["CREATE", "UPDATE", "DELETE"] as const;
-const snapshot = z.record(z.unknown()).nullable();
+const snapshot = z.record(z.string(), z.unknown()).nullable();
 export const auditResponse = z.object({
   data: z.array(z.object({
-    id: z.string().uuid(),
+    id: z.guid(),
     created_at: z.string().datetime({ offset: true }),
     user_name: z.string().nullish(),
     menu_code: z.string().nullish(),

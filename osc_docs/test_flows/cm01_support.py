@@ -49,6 +49,7 @@ class CM01Case(unittest.TestCase):
         cls.password = secrets.token_urlsafe(24)
         cls.secret = base64.b32encode(secrets.token_bytes(20)).decode().rstrip('=')
         cls.jwt_key = secrets.token_bytes(32)
+        cls.agent_secret = secrets.token_urlsafe(32)
         cls.ids = [uuid.uuid4() for _ in range(4)]
         cls.company, cls.area, cls.user, cls.role = cls.ids
         cls.username = 'qa_' + uuid.uuid4().hex
@@ -71,7 +72,7 @@ class CM01Case(unittest.TestCase):
         with socket.socket() as probe:
             if probe.connect_ex(('127.0.0.1', 8080)) == 0:
                 raise RuntimeError('Port 8080 sedang digunakan; suite memerlukan port tersebut untuk server uji.')
-        env = dict(os.environ, DATABASE_URL=dsn, JWT_SECRET=base64.b64encode(cls.jwt_key).decode(), HRIS_ALLOWED_HOSTS='127.0.0.1')
+        env = dict(os.environ, DATABASE_URL=os.environ.get('CM01_TEST_API_DATABASE_URL', dsn), JWT_SECRET=base64.b64encode(cls.jwt_key).decode(), HRIS_ALLOWED_HOSTS='127.0.0.1', AGENT_HEARTBEAT_SECRETS=json.dumps({'qa-agent': cls.agent_secret}))
         cls.process = subprocess.Popen([str(binary)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         cls.addClassCleanup(cls.stop_process)
         for _ in range(100):

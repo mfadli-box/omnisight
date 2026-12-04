@@ -27,6 +27,16 @@ class Guard(CM02Case):
         self.assertTrue(enabled, 'RLS belum diaktifkan pada dat_area')
         self.assertTrue(policy, 'Kebijakan RLS dat_area belum tersedia')
 
+    def test_rls_filters_actual_rows_for_application_role(self):
+        with self.db.transaction(), self.db.cursor() as cur:
+            cur.execute("SET LOCAL ROLE omnisight_app")
+            cur.execute("SELECT count(*) FROM dat_area")
+            self.assertEqual(cur.fetchone(), (0,))
+            cur.execute("SELECT set_config('omnisight.user_id', %s, true), set_config('omnisight.company_id', %s, true)",
+                        (str(self.user), str(self.company)))
+            cur.execute("SELECT area_id FROM dat_area ORDER BY area_id")
+            self.assertEqual(cur.fetchall(), [(self.area,)])
+
 
 if __name__ == '__main__':
     unittest.main()

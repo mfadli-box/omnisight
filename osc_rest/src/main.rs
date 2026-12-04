@@ -12,11 +12,30 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let hosts = env::var("HRIS_ALLOWED_HOSTS").unwrap_or_default();
     let app = auth::router(pool.clone(), &jwt, &hosts)?
         .merge(tenant::router(pool.clone(), &jwt)?)
+        .merge(osc_rest::api::audit_trail::router(pool.clone(), &jwt)?)
+        .merge(osc_rest::api::agent::metrics_router(pool.clone(), &jwt)?)
+        .merge(osc_rest::api::threats::router(pool.clone(), &jwt)?)
+        .merge(osc_rest::api::pam::router(
+            pool.clone(),
+            &jwt,
+            env::var("PAM_ENCRYPTION_KEY")
+                .ok()
+                .filter(|key| !key.is_empty())
+                .as_deref(),
+        )?)
+        .merge(osc_rest::api::agent::router(
+            pool.clone(),
+            &env::var("AGENT_HEARTBEAT_SECRETS").unwrap_or_default(),
+        )?)
         .merge(osc_rest::api::stacks::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::work_log::router(pool.clone(), &jwt)?)
         .layer(axum::middleware::from_fn_with_state(
             audit::AuditState::new(pool.clone(), &jwt)?,
             audit::intercept,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            pool.clone(),
+            osc_rest::middleware::waf::inspect,
         ));
     let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await?;
     let rotation_pool = match env::var("CM03_ROTATION_DATABASE_URL") {

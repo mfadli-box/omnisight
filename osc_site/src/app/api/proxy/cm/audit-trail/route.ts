@@ -17,8 +17,8 @@ export async function GET(request: NextRequest) {
     const headers = new Headers({ Authorization: `Bearer ${session}` });
     for (const name of ["X-Company-ID", "X-Area-ID"]) {
       const value = request.headers.get(name);
-      if (value && !z.string().uuid().safeParse(value).success) return reply({}, 400);
-      if (value) headers.set(name, value);
+      if (value && !z.guid().safeParse(value).success) return reply({}, 400);
+      if (value) if (name === "X-Company-ID" && value) url.searchParams.set("company_id", value);
     }
     const response = await fetch(url, {
       headers,
