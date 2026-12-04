@@ -12,6 +12,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let hosts = env::var("HRIS_ALLOWED_HOSTS").unwrap_or_default();
     let app = auth::router(pool.clone(), &jwt, &hosts)?
         .merge(tenant::router(pool.clone(), &jwt)?)
+        .merge(osc_rest::api::stacks::router(pool.clone(), &jwt)?)
+        .merge(osc_rest::api::work_log::router(pool.clone(), &jwt)?)
         .layer(axum::middleware::from_fn_with_state(
             audit::AuditState::new(pool.clone(), &jwt)?,
             audit::intercept,
@@ -25,6 +27,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .ok()
         .map(|s| s.parse())
         .transpose()?;
+    osc_rest::service::directus_queue::start(pool.clone())?;
     tokio::spawn(osc_rest::domain::audit::interceptor::run(pool));
     tokio::spawn(osc_rest::service::log_rotator::run(rotation_pool, server));
     axum::serve(

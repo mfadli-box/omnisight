@@ -1,0 +1,6 @@
+services:
+  osc_rest:
+    group_add:
+      - "${CT01_DOCKER_GID:?Set CT01_DOCKER_GID to the Docker socket group ID}"
+    environment:
+      CT01_ENV_KEY: ${CT01_ENV_KEY:-}

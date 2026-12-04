@@ -1,3 +1,4 @@
+pub mod stacks;
 use crate::{
     domain::auth::hris_client::{CredentialProof, HrisReply, LoginError},
     infrastructure::hris::HrisClient,

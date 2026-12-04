@@ -10,6 +10,7 @@ import (
 
 	"omnisight/osc_auto/internal/config"
 	"omnisight/osc_auto/internal/logrotator"
+	"omnisight/osc_auto/internal/worklog"
 	"omnisight/osc_auto/src/collector"
 )
 
@@ -30,6 +31,15 @@ func run(ctx context.Context) error {
 	}
 	poller := &config.Poller{Endpoint: tenantEndpoint, AgentID: identity.AgentID, Token: identity.AgentToken}
 	go poller.Run(ctx, func(err error) { log.Printf("tenant context refresh failed: %v", err) })
+	if workLogEndpoint := os.Getenv("OMNISIGHT_WORKLOG_URL"); workLogEndpoint != "" {
+		workLogDir := os.Getenv("OMNISIGHT_WORKLOG_DIR")
+		if workLogDir == "" {
+			workLogDir = "osc_note"
+		}
+		workLogs := &worklog.Collector{Directory: workLogDir, Endpoint: workLogEndpoint,
+			AgentID: identity.AgentID, Token: identity.AgentToken}
+		go workLogs.Run(ctx, func(err error) { log.Printf("work log cycle failed: %v", err) })
+	}
 	sender := collector.Sender{Endpoint: endpoint, AgentID: identity.AgentID, Secret: []byte(identity.AgentToken), Tenant: poller}
 	collectAndSend := func() {
 		requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)

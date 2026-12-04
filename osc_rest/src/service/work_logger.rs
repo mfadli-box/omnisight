@@ -35,13 +35,24 @@ pub fn valid_name(name: &str) -> bool {
         && &b[12..] == b".md"
 }
 
-fn read(path: &Path) -> Result<String, Error> {
-    if !fs::symlink_metadata(path)?.is_file() {
+pub(crate) fn read(path: &Path) -> Result<String, Error> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(not(unix))]
+    if fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Err(Error::Local);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
         return Err(Error::Local);
     }
     let mut content = String::new();
-    fs::File::open(path)?
-        .take((MAX_NOTE + 1) as u64)
+    file.take((MAX_NOTE + 1) as u64)
         .read_to_string(&mut content)?;
     if content.len() > MAX_NOTE {
         return Err(Error::Local);
