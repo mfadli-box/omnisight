@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { locateThreats } from "@/services/threat-geolocation";
 import { trustedOrigin } from "@/services/origin";
 import { coreResources, pamInput, type Resource } from "@/validations/core.schema";
 
@@ -61,7 +62,12 @@ async function handle(request: NextRequest, { params }: { params: Promise<{ reso
     });
     if (!response.ok) return reply({}, response.status < 500 ? response.status : 503);
     if (write) return reply({}, 201);
-    const parsed = endpoint.schema.safeParse(await response.json());
+    const payload: unknown = await response.json();
+    if (resource === "threats") {
+      const threats = coreResources.threats.schema.safeParse(payload);
+      return threats.success ? reply(await locateThreats(threats.data)) : reply({}, 502);
+    }
+    const parsed = endpoint.schema.safeParse(payload);
     return parsed.success ? reply(parsed.data) : reply({}, 502);
   } catch {
     return reply({}, 503);

@@ -1,0 +1,4 @@
+services:
+  osc_rest:
+    environment:
+      AM01_ENCRYPTION_KEY: ${AM01_ENCRYPTION_KEY:?Konfigurasikan kunci AES-256-GCM khusus akun toko}

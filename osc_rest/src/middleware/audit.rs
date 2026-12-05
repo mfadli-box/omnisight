@@ -176,7 +176,13 @@ pub async fn intercept(State(state): State<AuditState>, req: Request, next: Next
         });
     let (parts, body) = req.into_parts();
     let mut capture = None;
-    let body = if is_json && !body.is_end_stream() {
+    let body = if is_json
+        && !matches!(
+            endpoint.as_str(),
+            "/api/v1/se/pam/credentials" | "/api/v1/am/stores/{store_id}/accounts"
+        )
+        && !body.is_end_stream()
+    {
         let shared = Arc::new(Mutex::new(Capture::default()));
         capture = Some(shared.clone());
         Body::new(body.map_frame(move |frame| {

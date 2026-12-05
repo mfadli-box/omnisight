@@ -1,12 +1,16 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useTenant } from "@/context/TenantContext";
 import { tenantFetch } from "@/services/tenant";
 import { coreResources, pamInput } from "@/validations/core.schema";
 
+const BastionTerminalModal = dynamic(() => import("@/components/se/BastionTerminalModal"), { ssr: false });
+type Selection = { credentialId: string; title: string };
+
 const views = {
-  pam: { title: "Vault PAM", columns: ["Nama", "Protokol", "Host", "Pengguna", "Kredensial"] },
+  pam: { title: "Vault PAM", columns: ["Nama", "Protokol", "Host", "Pengguna", "Kredensial", "Terminal"] },
   threats: { title: "Insiden keamanan", columns: ["Waktu", "Jenis", "Tingkat", "Alamat sumber", "Rute", "Tindakan"] },
   agents: { title: "Metrik Agent", columns: ["Server", "Status", "CPU", "RAM", "Disk"] },
 };
@@ -16,10 +20,13 @@ const percent = (value: number | null) => value === null ? "—" : new Intl.Numb
   style: "percent", maximumFractionDigits: 1,
 }).format(value / 100);
 
-function tableRows(resource: keyof typeof views, value: unknown): ReactNode[][] {
+function tableRows(resource: keyof typeof views, value: unknown, openSession?: (selection: Selection) => void): ReactNode[][] {
   if (resource === "pam") return coreResources.pam.schema.parse(value).map(entry => [
     safe(entry.title), entry.protocol, entry.host + " (" + entry.port + ")", safe(entry.username),
     [entry.has_password ? "Kata sandi" : "", entry.has_private_key ? "Kunci privat" : ""].filter(Boolean).join(", ") || "—",
+    entry.protocol === "SSH" && openSession ? <button className="field" onClick={() => openSession({
+      credentialId: entry.credential_id, title: safe(entry.title),
+    })}>Buka SSH</button> : "—",
   ]);
   if (resource === "threats") return coreResources.threats.schema.parse(value).map(event => [
     new Date(event.timestamp).toLocaleString("id-ID"), event.event_type, event.severity,
@@ -34,6 +41,7 @@ function tableRows(resource: keyof typeof views, value: unknown): ReactNode[][] 
 export function CoreView({ resource }: { resource: keyof typeof views }) {
   const { data } = useTenant();
   const scope = data?.scope ?? null;
+  const [session, setSession] = useState<Selection | null>(null);
   const [revision, refresh] = useState(0);
   const [rows, setRows] = useState<ReactNode[][] | null>(null);
   const [error, setError] = useState("");
@@ -41,6 +49,8 @@ export function CoreView({ resource }: { resource: keyof typeof views }) {
   const [saving, setSaving] = useState(false);
   const [isRdp, setRdp] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const permission = data?.profile.permissions.find(item => item.sub_module_code === "SE01");
+  const canExecute = permission?.can_execute ?? false;
   const view = views[resource];
 
   useEffect(() => {
@@ -50,14 +60,14 @@ export function CoreView({ resource }: { resource: keyof typeof views }) {
       .then(async response => {
         if (response.status === 403) throw new Error("Anda tidak memiliki izin untuk melihat data ini.");
         if (!response.ok) throw new Error("Layanan belum tersedia.");
-        const result = tableRows(resource, await response.json());
+        const result = tableRows(resource, await response.json(), canExecute ? setSession : undefined);
         if (!request.signal.aborted) setRows(result);
       })
       .catch(reason => {
         if (!request.signal.aborted) setError(reason instanceof Error ? reason.message : "Data gagal dimuat.");
       });
     return () => request.abort();
-  }, [resource, revision, scope]);
+  }, [resource, revision, scope, canExecute]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -107,7 +117,7 @@ export function CoreView({ resource }: { resource: keyof typeof views }) {
       <h1 className="text-2xl font-semibold">{view.title}</h1>
       <div className="flex gap-3">
         <button className="field" onClick={() => refresh(n => n + 1)}>Muat ulang</button>
-        {resource === "pam" && !error && <button className="primary" onClick={() => setShowForm(open => !open)}>
+        {resource === "pam" && permission?.can_create && !error && <button className="primary" onClick={() => { setRdp(false); setShowForm(open => !open); }}>
           {showForm ? "Tutup formulir" : "Tambah kredensial"}
         </button>}
       </div>
@@ -134,5 +144,6 @@ export function CoreView({ resource }: { resource: keyof typeof views }) {
           </tr>)}</tbody>
         </table>
       </div>}
+    {session && <BastionTerminalModal {...session} onClose={() => setSession(null)} />}
   </main>;
 }

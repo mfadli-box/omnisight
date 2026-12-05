@@ -14,8 +14,19 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .merge(tenant::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::audit_trail::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::agent::metrics_router(pool.clone(), &jwt)?)
+        .merge(osc_rest::api::assets::router(
+            pool.clone(),
+            &jwt,
+            env::var("AM01_ENCRYPTION_KEY").ok().as_deref(),
+        )?)
+        .merge(osc_rest::api::dcim::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::uptime::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::vhosts::router(pool.clone(), &jwt)?)
+        .merge(osc_rest::api::siem::router(
+            pool.clone(),
+            &jwt,
+            env::var("SIEM_ENCRYPTION_KEY").ok().as_deref(),
+        )?)
         .merge(osc_rest::api::threats::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::pam::router(
             pool.clone(),

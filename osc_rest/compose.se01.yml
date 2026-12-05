@@ -1,0 +1,4 @@
+services:
+  osc_rest:
+    environment:
+      PAM_SSH_HOST_PINS: ${PAM_SSH_HOST_PINS:?Konfigurasikan sidik jari host SSH per perusahaan}

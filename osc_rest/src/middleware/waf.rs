@@ -1,3 +1,7 @@
+use crate::{
+    api::siem::INGEST_PATH,
+    domain::siem::waf_interceptor::{classify, inspect_json, sensitive},
+};
 use axum::{
     body::{to_bytes, Body},
     extract::{ConnectInfo, MatchedPath, Query, Request, State},
@@ -28,7 +32,18 @@ pub async fn inspect(State(db): State<PgPool>, request: Request, next: Next) -> 
         .next()
         .unwrap_or_default()
         .trim();
-    let body = if threat.is_none()
+    let media_type = media_type.to_ascii_lowercase();
+    let media_type = match media_type.as_str() {
+        value if value.ends_with("+json") => "application/json",
+        value if value.ends_with("+xml") => "application/xml",
+        value => value,
+    };
+    let ingest = parts
+        .extensions
+        .get::<MatchedPath>()
+        .is_some_and(|path| path.as_str() == INGEST_PATH);
+    let body = if !ingest
+        && threat.is_none()
         && matches!(
             media_type,
             "application/json"
@@ -67,7 +82,7 @@ pub async fn inspect(State(db): State<PgPool>, request: Request, next: Next) -> 
     } else {
         body
     };
-    let Some(threat) = threat else {
+    let Some((threat, pattern)) = threat else {
         return next.run(Request::from_parts(parts, body)).await;
     };
     let source = parts
@@ -86,7 +101,7 @@ pub async fn inspect(State(db): State<PgPool>, request: Request, next: Next) -> 
     .bind(threat)
     .bind(source)
     .bind(route)
-    .bind("signature matched")
+    .bind(pattern)
     .execute(&db);
     if !matches!(
         tokio::time::timeout(Duration::from_secs(2), write).await,
@@ -95,70 +110,4 @@ pub async fn inspect(State(db): State<PgPool>, request: Request, next: Next) -> 
         tracing::warn!(threat, "WAF audit insert failed");
     }
     StatusCode::FORBIDDEN.into_response()
-}
-
-fn sensitive(key: &str) -> bool {
-    let key = key.to_ascii_lowercase();
-    [
-        "password",
-        "passwd",
-        "private_key",
-        "secret",
-        "token",
-        "encrypted",
-    ]
-    .iter()
-    .any(|part| key.contains(part))
-}
-
-fn inspect_json(value: &Value) -> Option<&'static str> {
-    match value {
-        Value::String(value) => classify(value),
-        Value::Array(items) => items.iter().find_map(inspect_json),
-        Value::Object(fields) => fields
-            .iter()
-            .filter(|(key, _)| !sensitive(key))
-            .find_map(|(_, value)| inspect_json(value)),
-        _ => None,
-    }
-}
-
-fn classify(value: &str) -> Option<&'static str> {
-    let value = value.to_ascii_lowercase();
-    if value.contains("<!doctype") || value.contains("<!entity") {
-        return Some("XXE_ATTEMPT");
-    }
-    if value.contains("<script") || value.contains("javascript:") {
-        return Some("XSS_ATTEMPT");
-    }
-    if value.split(['/', '\\']).any(|segment| segment == "..") {
-        return Some("PATH_TRAVERSAL");
-    }
-    let tokens: Vec<_> = value.split_ascii_whitespace().collect();
-    if tokens.windows(2).any(|pair| pair == ["union", "select"])
-        || (value.contains('\'')
-            && tokens
-                .windows(2)
-                .any(|pair| matches!(pair[0], "or" | "and") && pair[1].starts_with("1=1")))
-    {
-        return Some("SQLI_ATTEMPT");
-    }
-    None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn classifies_markup_and_leaves_secret_fields_to_their_handlers() {
-        assert_eq!(classify("<!DOCTYPE example>"), Some("XXE_ATTEMPT"));
-        assert_eq!(classify("<script>fixture</script>"), Some("XSS_ATTEMPT"));
-        assert_eq!(
-            inspect_json(&json!({"password":"<!DOCTYPE example>"})),
-            None
-        );
-        assert_eq!(classify("O'Connor"), None);
-    }
 }

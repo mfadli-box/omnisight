@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { threatsSchema } from "./threats.schema";
 import { uptimeSchema } from "./uptime.schema";
 
 export const pamInput = z.object({
@@ -9,7 +10,7 @@ export const pamInput = z.object({
   username: z.string().trim().min(1).max(50),
   password: z.string().min(1).max(1024).optional(),
   private_key: z.string().min(1).max(16384).optional(),
-}).strict().refine(value => Boolean(value.password || (value.protocol === "SSH" && value.private_key)));
+}).strict().refine(value => Boolean(value.password || value.private_key) && (value.protocol === "SSH" || !value.private_key));
 
 export const agentMetricsSchema = z.array(z.object({
   server_id: z.guid(), sample_at: z.iso.datetime({ offset: true }).nullable(),
@@ -26,13 +27,10 @@ export type AgentMetric = z.infer<typeof agentMetricsSchema>[number];
 export const coreResources = {
   uptime: { path: "/api/v1/mn/uptime", schema: uptimeSchema },
   pam: { path: "/api/v1/se/pam/credentials", schema: z.array(z.object({
-    title: z.string(), protocol: z.string(), host: z.string(), port: z.number(),
+    credential_id: z.uuid(), title: z.string(), protocol: z.enum(["SSH", "RDP"]), host: z.string(), port: z.number(),
     username: z.string(), has_password: z.boolean(), has_private_key: z.boolean(),
   })) },
-  threats: { path: "/api/v1/se/threats", schema: z.array(z.object({
-    event_type: z.string(), severity: z.string(), source_ip: z.string(),
-    route: z.string().nullable(), action: z.string(), timestamp: z.string(),
-  })) },
+  threats: { path: "/api/v1/se/threats", schema: threatsSchema },
   agents: { path: "/api/v1/mn/agent-metrics", schema: agentMetricsSchema },
 };
 export type Resource = keyof typeof coreResources;

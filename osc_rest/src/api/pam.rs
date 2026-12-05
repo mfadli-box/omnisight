@@ -11,13 +11,19 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
-use std::{net::IpAddr, sync::Arc};
+use std::{
+    collections::HashMap,
+    net::IpAddr,
+    sync::{Arc, Mutex},
+};
 use uuid::Uuid;
 
 #[derive(Clone)]
 struct PamState {
     db: PgPool,
     key: Option<Arc<VaultKey>>,
+    tickets: Arc<Mutex<HashMap<Uuid, bastion::Ticket>>>,
+    slots: Arc<tokio::sync::Semaphore>,
 }
 
 #[derive(Deserialize)]
@@ -42,6 +48,7 @@ enum Protocol {
 
 #[derive(Serialize)]
 struct Credential {
+    credential_id: Uuid,
     title: String,
     protocol: String,
     host: String,
@@ -54,7 +61,16 @@ struct Credential {
 pub fn router(db: PgPool, jwt: &str, key: Option<&str>) -> Result<Router, &'static str> {
     let read = RbacState::new(db.clone(), jwt, "SE01", Action::Read)?;
     let create = RbacState::new(db.clone(), jwt, "SE01", Action::Create)?;
+    let execute = RbacState::new(db.clone(), jwt, "SE01", Action::Execute)?;
     let key = key.map(VaultKey::from_base64).transpose()?.map(Arc::new);
+    let state = PamState {
+        db,
+        key,
+        slots: Arc::new(tokio::sync::Semaphore::new(32)),
+        tickets: Default::default(),
+    };
+    let tunnel = get(bastion::upgrade)
+        .route_layer(middleware::from_fn_with_state(execute.clone(), authorize));
     Ok(Router::new()
         .route(
             "/api/v1/se/pam/credentials",
@@ -62,16 +78,28 @@ pub fn router(db: PgPool, jwt: &str, key: Option<&str>) -> Result<Router, &'stat
                 .route_layer(middleware::from_fn_with_state(read, authorize))
                 .merge(post(save).route_layer(middleware::from_fn_with_state(create, authorize))),
         )
+        .route("/ws/v1/pam/ssh", tunnel.clone())
+        .route(
+            "/api/v1/pam/ssh/ticket",
+            post(bastion::ticket).route_layer(middleware::from_fn_with_state(execute, authorize)),
+        )
+        .route(
+            "/api/v1/pam/ssh/tunnel",
+            tunnel.route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                bastion::redeem,
+            )),
+        )
         .layer(DefaultBodyLimit::max(32 * 1024))
-        .with_state(PamState { db, key }))
+        .with_state(state))
 }
 
 async fn list(
     State(state): State<PamState>,
     Extension(tenant): Extension<TenantContext>,
 ) -> Result<Json<Vec<Credential>>, StatusCode> {
-    let rows = sqlx::query_as::<_, (String, String, String, i32, String, bool, bool)>(
-        "SELECT title, protocol, host(host_ip), port, username,
+    let rows = sqlx::query_as::<_, (Uuid, String, String, String, i32, String, bool, bool)>(
+        "SELECT credential_id, title, protocol, host(host_ip), port, username,
                 password_enc IS NOT NULL, private_key_enc IS NOT NULL
          FROM dat_pam_credential WHERE company_id=$1 ORDER BY title, credential_id LIMIT 100",
     )
@@ -82,8 +110,18 @@ async fn list(
     Ok(Json(
         rows.into_iter()
             .map(
-                |(title, protocol, host, port, username, has_password, has_private_key)| {
+                |(
+                    credential_id,
+                    title,
+                    protocol,
+                    host,
+                    port,
+                    username,
+                    has_password,
+                    has_private_key,
+                )| {
                     Credential {
+                        credential_id,
                         title,
                         protocol,
                         host,
@@ -101,9 +139,10 @@ async fn list(
 async fn save(
     State(state): State<PamState>,
     Extension(tenant): Extension<TenantContext>,
-    Json(input): Json<CredentialInput>,
+    input: Result<Json<CredentialInput>, axum::extract::rejection::JsonRejection>,
 ) -> Result<StatusCode, StatusCode> {
     let key = state.key.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let Json(input) = input.map_err(|rejection| rejection.status())?;
     let title = input.title.trim();
     let username = input.username.trim();
     if title.is_empty()
@@ -147,3 +186,5 @@ async fn save(
         .execute(&state.db).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(StatusCode::CREATED)
 }
+
+mod bastion;

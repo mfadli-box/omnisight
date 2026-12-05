@@ -1,0 +1,4 @@
+services:
+  osc_rest:
+    environment:
+      SIEM_ENCRYPTION_KEY: ${SIEM_ENCRYPTION_KEY:?Konfigurasikan kunci Base64 32 byte untuk log SIEM}

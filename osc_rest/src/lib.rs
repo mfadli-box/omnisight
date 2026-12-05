@@ -1,4 +1,6 @@
 pub mod api {
+    pub mod assets;
+    pub mod dcim;
     pub mod agent;
     pub(crate) mod agent_reports;
     pub mod audit_trail;
@@ -8,12 +10,20 @@ pub mod api {
     pub mod stacks;
     pub mod tenant;
     pub mod threats;
+    pub mod siem;
     pub mod uptime;
     pub mod vhosts;
     pub mod work_log;
 }
 pub mod application;
 pub mod domain {
+    pub mod asset {
+        pub mod hardware_service;
+        pub mod dcim_service;
+    }
+    pub(crate) mod siem {
+        pub(crate) mod waf_interceptor;
+    }
     pub mod network {
         pub mod nginx_manager;
     }
@@ -22,6 +32,7 @@ pub mod domain {
         pub(crate) mod uptime_poller;
     }
     pub mod pam {
+        pub(crate) mod bastion_handler;
         pub mod vault;
     }
     pub mod container {
@@ -41,8 +52,13 @@ pub mod domain {
 }
 pub mod infrastructure {
     pub(crate) mod area_scope;
+    pub(crate) mod asset_store;
+    pub(crate) mod dcim_store;
     pub mod docker;
     pub mod hris;
+    pub(crate) mod pam_audit;
+    pub(crate) mod pam_ssh;
+    pub(crate) mod rustfs;
     pub(crate) mod telemetry;
 }
 pub mod middleware {

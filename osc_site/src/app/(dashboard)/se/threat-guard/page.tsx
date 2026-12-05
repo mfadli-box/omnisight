@@ -1,5 +1,5 @@
-import { CoreView } from "@/components/features/core/CoreView";
+import { ThreatGuard } from "@/components/features/threats/ThreatGuard";
 
 export default function Page() {
-  return <CoreView resource="threats" />;
+  return <ThreatGuard />;
 }
