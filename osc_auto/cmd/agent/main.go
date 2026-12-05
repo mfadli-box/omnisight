@@ -15,10 +15,12 @@ import (
 	"omnisight/osc_auto/internal/dcim"
 	"omnisight/osc_auto/internal/docker"
 	"omnisight/osc_auto/internal/fim"
+	"omnisight/osc_auto/internal/ipam"
 	"omnisight/osc_auto/internal/logrotator"
 	"omnisight/osc_auto/internal/nginx"
 	"omnisight/osc_auto/internal/pam"
 	"omnisight/osc_auto/internal/probe"
+	"omnisight/osc_auto/internal/store"
 	"omnisight/osc_auto/internal/terminal"
 	"omnisight/osc_auto/internal/worklog"
 	"omnisight/osc_auto/src/collector"
@@ -56,6 +58,16 @@ func run(ctx context.Context) error {
 		worker := probe.Worker{TargetsFile: targetFile, ReportURL: os.Getenv("OMNISIGHT_PROBE_REPORT_URL"),
 			AgentID: identity.AgentID, Secret: []byte(identity.AgentToken)}
 		go worker.Run(ctx, func(err error) { log.Printf("probe cycle failed: %v", err) })
+	}
+	if targetFile := os.Getenv("OMNISIGHT_STORE_TARGETS_FILE"); targetFile != "" {
+		worker := store.Worker{TargetsFile: targetFile, ReportURL: os.Getenv("OMNISIGHT_STORE_REPORT_URL"),
+			AgentID: identity.AgentID, Secret: []byte(identity.AgentToken)}
+		go worker.Run(ctx, func(err error) { log.Printf("store equipment cycle failed: %v", err) })
+	}
+	if inventoryFile := os.Getenv("OMNISIGHT_IPAM_INVENTORY_FILE"); inventoryFile != "" {
+		worker := ipam.Worker{InventoryFile: inventoryFile, ReportURL: os.Getenv("OMNISIGHT_IPAM_REPORT_URL"),
+			AgentID: identity.AgentID, Secret: []byte(identity.AgentToken), Source: ipam.KernelSource{}}
+		go worker.Run(ctx, func(err error) { log.Printf("IPAM discovery cycle failed: %v", err) })
 	}
 	if jobsURL := os.Getenv("OMNISIGHT_NGINX_JOBS_URL"); jobsURL != "" {
 		worker := &nginx.Worker{JobsURL: jobsURL, ReportURL: os.Getenv("OMNISIGHT_NGINX_REPORT_URL"),

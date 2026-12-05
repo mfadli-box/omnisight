@@ -23,7 +23,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 FROM alpine:3.20 AS runner
 
 # Utilities pendukung inspeksi metrik host (procps, sysstat) & CA Certificates
-RUN apk add --no-cache ca-certificates tzdata procps sysstat
+RUN apk add --no-cache ca-certificates tzdata procps sysstat iproute2
 
 WORKDIR /app
 

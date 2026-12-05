@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const displayText = z.string().transform(value =>
+export const displayText = z.string().transform(value =>
   value.replace(/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}/gi, "[referensi]"));
 
 export const storesSchema = z.array(z.object({

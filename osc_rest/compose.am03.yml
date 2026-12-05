@@ -1,0 +1,4 @@
+services:
+  osc_base:
+    volumes:
+      - ./osc_rest/src/infrastructure/am03.sql:/docker-entrypoint-initdb.d/10_am03.sql:ro

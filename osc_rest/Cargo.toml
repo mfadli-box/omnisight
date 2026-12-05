@@ -28,6 +28,7 @@ tracing = "0.1"
 uuid = { version = "1", features = ["serde", "v4"] }
 bollard = "0.19"
 
+ipnet = "2"
 libc = "0.2"
 tempfile = "3"
 russh = { version = "0.57", default-features = false, features = ["ring"] }

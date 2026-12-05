@@ -1,0 +1,4 @@
+services:
+  osc_base:
+    volumes:
+      - ./osc_rest/src/infrastructure/np02.sql:/docker-entrypoint-initdb.d/11_np02.sql:ro

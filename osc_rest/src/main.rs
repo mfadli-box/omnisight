@@ -20,7 +20,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
             env::var("AM01_ENCRYPTION_KEY").ok().as_deref(),
         )?)
         .merge(osc_rest::api::dcim::router(pool.clone(), &jwt)?)
+        .merge(osc_rest::api::store_cmdb::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::uptime::router(pool.clone(), &jwt)?)
+        .merge(osc_rest::api::ipam::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::vhosts::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::siem::router(
             pool.clone(),
