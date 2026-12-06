@@ -44,6 +44,9 @@ func (w Worker) Cycle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if len(subnets) == 0 {
+		return nil
+	}
 	entries, err := w.Source.Neighbors(ctx)
 	if err != nil {
 		return err

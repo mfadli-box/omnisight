@@ -45,7 +45,7 @@ SELECT network('192.0.2.5/29'::inet)::text,
         self.assertEqual(result.returncode, 0, 'Uji integrasi alokasi gagal; periksa konfigurasi database uji dan hasil cargo secara lokal')
 
     def test_rogue_report_end_to_end(self):
-        self.skipTest('Endpoint ingest laporan agent NP02 belum tersedia')
+        self.skipTest('Laporan observasi Agent diuji oleh phase3_docker.py dengan PostgreSQL sementara')
 
 
 if __name__ == '__main__':

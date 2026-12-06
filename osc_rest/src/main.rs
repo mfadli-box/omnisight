@@ -10,6 +10,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let pool = PgPoolOptions::new().connect_lazy(&env::var("DATABASE_URL")?)?;
     let jwt = env::var("JWT_SECRET")?;
     let hosts = env::var("HRIS_ALLOWED_HOSTS").unwrap_or_default();
+    let store_key = env::var("AM01_ENCRYPTION_KEY")
+        .ok()
+        .filter(|key| !key.is_empty())
+        .or_else(|| env::var("STORE_ACCOUNT_ENCRYPTION_KEY").ok())
+        .filter(|key| !key.is_empty());
+    let siem_key = env::var("SIEM_ENCRYPTION_KEY")
+        .ok()
+        .filter(|key| !key.is_empty());
     let app = auth::router(pool.clone(), &jwt, &hosts)?
         .merge(tenant::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::audit_trail::router(pool.clone(), &jwt)?)
@@ -17,7 +25,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .merge(osc_rest::api::assets::router(
             pool.clone(),
             &jwt,
-            env::var("AM01_ENCRYPTION_KEY").ok().as_deref(),
+            store_key.as_deref(),
         )?)
         .merge(osc_rest::api::dcim::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::store_cmdb::router(pool.clone(), &jwt)?)
@@ -27,7 +35,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .merge(osc_rest::api::siem::router(
             pool.clone(),
             &jwt,
-            env::var("SIEM_ENCRYPTION_KEY").ok().as_deref(),
+            siem_key.as_deref(),
         )?)
         .merge(osc_rest::api::threats::router(pool.clone(), &jwt)?)
         .merge(osc_rest::api::pam::router(

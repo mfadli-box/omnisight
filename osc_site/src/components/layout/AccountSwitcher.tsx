@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTenant } from "@/context/TenantContext";
 import { SearchableCombobox } from "@/components/ui/searchable-combobox";
 
-export function AccountSwitcher() {
+export function AccountSwitcher({ portal }: { portal?: HTMLElement }) {
   const { data, busy, switchTenant } = useTenant();
   const [error, setError] = useState("");
   if (!data) return null;
@@ -15,11 +15,10 @@ export function AccountSwitcher() {
     setError("");
     void switchTenant({ company_id, area_id }).catch(() => setError("Periksa kembali perusahaan aktif."));
   }
-  return <section className="space-y-2 border-b p-4">
-    <SearchableCombobox label="Perusahaan" disabled={busy} options={companies} value={company ?? null}
+  return <section className="space-y-3 border-b border-slate-200 p-4">
+    <SearchableCombobox portal={portal} label="Perusahaan" disabled={busy} options={companies} value={company ?? null}
       onChange={c => { if (c && c.id !== company?.id) change(c.id, null); }} />
-    {company && <span className="inline-block rounded bg-teal-50 px-2 py-1 text-xs text-teal-800">Aktif · {company.label}</span>}
-    {!!areas.length && <SearchableCombobox label="Area" options={areas} disabled={busy}
+    {!!areas.length && <SearchableCombobox portal={portal} label="Area" options={areas} disabled={busy}
       value={areas.find(a => a.id === data.scope.area_id) ?? null}
       onChange={a => { if (a?.id !== data.scope.area_id) change(data.scope.company_id, a?.id ?? null); }} />}
     {error && <p role="alert">{error}</p>}

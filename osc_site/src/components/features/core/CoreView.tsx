@@ -7,7 +7,7 @@ import { tenantFetch } from "@/services/tenant";
 import { coreResources, pamInput } from "@/validations/core.schema";
 
 const BastionTerminalModal = dynamic(() => import("@/components/se/BastionTerminalModal"), { ssr: false });
-type Selection = { credentialId: string; title: string };
+type Selection = { credentialId: string; title: string; protocol: "SSH" | "RDP" };
 
 const views = {
   pam: { title: "Vault PAM", columns: ["Nama", "Protokol", "Host", "Pengguna", "Kredensial", "Terminal"] },
@@ -24,9 +24,9 @@ function tableRows(resource: keyof typeof views, value: unknown, openSession?: (
   if (resource === "pam") return coreResources.pam.schema.parse(value).map(entry => [
     safe(entry.title), entry.protocol, entry.host + " (" + entry.port + ")", safe(entry.username),
     [entry.has_password ? "Kata sandi" : "", entry.has_private_key ? "Kunci privat" : ""].filter(Boolean).join(", ") || "—",
-    entry.protocol === "SSH" && openSession ? <button className="field" onClick={() => openSession({
-      credentialId: entry.credential_id, title: safe(entry.title),
-    })}>Buka SSH</button> : "—",
+    openSession ? <button type="button" className="field whitespace-nowrap" onClick={() => openSession({
+      credentialId: entry.credential_id, title: safe(entry.title), protocol: entry.protocol,
+    })}>Connect {entry.protocol}</button> : "—",
   ]);
   if (resource === "threats") return coreResources.threats.schema.parse(value).map(event => [
     new Date(event.timestamp).toLocaleString("id-ID"), event.event_type, event.severity,
@@ -144,6 +144,6 @@ export function CoreView({ resource }: { resource: keyof typeof views }) {
           </tr>)}</tbody>
         </table>
       </div>}
-    {session && <BastionTerminalModal {...session} onClose={() => setSession(null)} />}
+    {session && scope && <BastionTerminalModal {...session} company={scope.company_id} onClose={() => setSession(null)} />}
   </main>;
 }

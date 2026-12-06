@@ -13,7 +13,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { credential } = await params;
   if (!z.uuid().safeParse(credential).success) return reply(400);
   try {
-    const response = await fetch(new URL("/api/v1/pam/ssh/ticket", process.env.INTERNAL_API_URL), {
+    const url = new URL("/api/v1/pam/ssh/ticket", process.env.INTERNAL_API_URL);
+    const company = request.headers.get("X-Company-ID");
+    if (company !== null) {
+      if (!z.guid().safeParse(company).success) return reply(400);
+      url.searchParams.set("company_id", company);
+    }
+    const response = await fetch(url, {
       method: "POST", headers: { Authorization: "Bearer " + session, "Content-Type": "application/json" },
       body: JSON.stringify({ credential_id: credential }), redirect: "error", cache: "no-store",
       signal: AbortSignal.timeout(10000),

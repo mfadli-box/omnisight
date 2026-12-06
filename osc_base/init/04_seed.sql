@@ -69,7 +69,7 @@ ON CONFLICT (menu_id) DO UPDATE SET menu_name = EXCLUDED.menu_name;
 
 -- 6. SEED MASTER USERS (dat_user)
 INSERT INTO dat_user (user_id, username, email, password_hash, hris_backup_password, mfa_secret, is_mfa_enabled, is_active, is_superadmin) VALUES
--- Passwords below are Argon2id hashes for 'OmniSight2026!'
+-- Hash placeholder untuk data contoh. Siapkan akun operasional melalui provisioning.
 ('40000000-0000-0000-0000-000000000001', 'admin_omni',    'admin@omnisight.local',    '$argon2id$v=19$m=65536,t=3,p=4$ZHVtbXlzYWx0MTIzNDU2Nw$X4q0+8Jg2Qk1w3q+W9k8+Q', NULL, NULL, FALSE, TRUE, TRUE),
 ('40000000-0000-0000-0000-000000000002', 'sre_lead',      'sre.lead@omnisight.local',  '$argon2id$v=19$m=65536,t=3,p=4$ZHVtbXlzYWx0MTIzNDU2Nw$X4q0+8Jg2Qk1w3q+W9k8+Q', '$argon2id$v=19$m=65536,t=3,p=4$ZHVtbXlzYWx0MTIzNDU2Nw$X4q0+8Jg2Qk1w3q+W9k8+Q', 'JBSWY3DPEHPK3PXP', TRUE, TRUE, FALSE),
 ('40000000-0000-0000-0000-000000000003', 'sec_auditor',   'auditor@omnisight.local',   '$argon2id$v=19$m=65536,t=3,p=4$ZHVtbXlzYWx0MTIzNDU2Nw$X4q0+8Jg2Qk1w3q+W9k8+Q', NULL, NULL, FALSE, TRUE, FALSE),
@@ -122,9 +122,9 @@ ON CONFLICT (store_id, pos_slot) DO UPDATE SET pc_model = EXCLUDED.pc_model;
 
 INSERT INTO dat_store_edc (store_id, bank_name, edc_model, connection_type, connect_target, mid_code, tid_code)
 VALUES 
-    ('20000000-0000-0000-0000-000000000005', 'BCA', 'Move/2500', 'LAN', 'CASHIER 1', '44201345', 'COCU3241'),
+    ('20000000-0000-0000-0000-000000000005', 'BCA', 'Move/2500', 'LAN', 'c1_pos', '44201345', 'COCU3241'),
     ('20000000-0000-0000-0000-000000000005', 'MDR', 'Move/2500', 'H2H', NULL, '71419453416', '77570260'),
-    ('20000000-0000-0000-0000-000000000005', 'BRI', 'Verifone/X990', 'LAN', 'SS', '1999517046', '10860872');
+    ('20000000-0000-0000-0000-000000000005', 'BRI', 'Verifone/X990', 'LAN', 'ss_pos', '1999517046', '10860872');
 
 INSERT INTO dat_store_digisign (store_id, pc_brand, pc_serial_number, rental_status, tv_unit_count, tv1_brand, tv1_serial_number, tv2_brand, tv2_serial_number)
 VALUES 

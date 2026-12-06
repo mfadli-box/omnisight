@@ -39,7 +39,7 @@ class Phase2(CM01Case):
                         "VALUES (%s,%s,'QA Agent Probe','http://127.0.0.1',%s)", (target, self.company, server))
         self.db.execute("INSERT INTO dat_uptime_target(company_id,target_name,endpoint_url) "
                         "VALUES (%s,'Target perusahaan lain','http://127.0.0.1')", (other_company,))
-        self.db.execute("INSERT INTO dat_docker_host(host_id,company_id,host_name) VALUES (%s,%s,'Docker QA')",
+        self.db.execute("INSERT INTO dat_docker_host(host_id,company_id,host_name,host_ip) VALUES (%s,%s,'Docker QA','192.0.2.22')",
                         (host, self.company))
         status, login = self.login()
         self.assertEqual(status, 200)
@@ -91,6 +91,23 @@ class Phase2(CM01Case):
         prefix = f"ct01_{self.company.hex}_smoke"
         self.addCleanup(self.remove_stack, prefix)
         self.assertEqual(request(stack + "/deploy", token, {"compose_yaml": f"services:\n  worker:\n    image: {image}\n"})[0], 204)
+        status, hosts = request("/api/v1/ct/hosts", token)
+        self.assertEqual(status, 200)
+        self.assertEqual(hosts, [{"host_id": str(host), "host_name": "Docker QA", "host_ip": "192.0.2.22",
+                                  "status": "ONLINE", "can_deploy": True}])
+        deployment = {"host_id": str(host), "stack_name": "smoke",
+                      "compose_content": f"services:\n  worker:\n    image: {image}\n"}
+        for payload, expected in [
+            ({"compose_content": deployment["compose_content"]}, 400),
+            (dict(deployment, stack_name="other"), 400),
+            (dict(deployment, host_id=str(uuid.uuid4())), 404),
+        ]:
+            self.assertEqual(request(stack + "/deploy", token, payload)[0], expected)
+        self.db.execute("UPDATE dat_docker_host SET status='OFFLINE' WHERE host_id=%s", (host,))
+        self.assertEqual(request("/api/v1/ct/hosts", token)[1][0]["status"], "OFFLINE")
+        self.assertEqual(request(stack + "/deploy", token, deployment)[0], 412)
+        self.db.execute("UPDATE dat_docker_host SET status='ONLINE' WHERE host_id=%s", (host,))
+        self.assertEqual(request(stack + "/deploy", token, deployment)[0], 204)
         self.assertEqual(request(stack, token)[1]["services"][0]["state"], "running")
         self.assertEqual(request(stack + "/deploy", token,
                                  {"compose_yaml": f"services: {{worker: {{image: {image}, privileged: true}}}}"}

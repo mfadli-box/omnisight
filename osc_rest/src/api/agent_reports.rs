@@ -228,3 +228,195 @@ fn unavailable(_: sqlx::Error) -> StatusCode {
     tracing::error!("agent report persistence failed");
     StatusCode::SERVICE_UNAVAILABLE
 }
+
+#[derive(Deserialize)]
+struct IpamReport {
+    observations: Vec<IpamObservation>,
+}
+
+#[derive(Deserialize)]
+struct IpamObservation {
+    subnet_id: Uuid,
+    ip_address: std::net::IpAddr,
+    mac_address: String,
+    reason: String,
+}
+
+pub(crate) async fn ipam(
+    State(state): State<AgentState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, StatusCode> {
+    let (agent, timestamp, report) = authenticate::<IpamReport>(&state, &headers, &body).await?;
+    if report.observations.is_empty() || report.observations.len() > 1024 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let mut tx = state.db.begin().await.map_err(unavailable)?;
+    for event in report.observations {
+        if !matches!(event.reason.as_str(), "UNKNOWN_IP" | "MAC_MISMATCH")
+            || !crate::domain::network::ipam_service::valid_mac(&event.mac_address)
+        {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        crate::infrastructure::ipam::record_observation(
+            &mut tx,
+            &agent,
+            timestamp,
+            event.subnet_id,
+            event.ip_address,
+            &event.mac_address,
+        )
+        .await
+        .map_err(unavailable)?;
+    }
+    tx.commit().await.map_err(unavailable)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct StoreReport {
+    results: Vec<StoreResult>,
+}
+
+#[derive(Deserialize)]
+struct StoreResult {
+    target_id: String,
+    store_id: Uuid,
+    equipment_id: Uuid,
+    kind: String,
+    status: String,
+    checked_at: String,
+    latency_ms: i32,
+}
+
+pub(crate) async fn store_health(
+    State(state): State<AgentState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, StatusCode> {
+    let (agent, timestamp, mut report) =
+        authenticate::<StoreReport>(&state, &headers, &body).await?;
+    if report.results.is_empty() || report.results.len() > 64 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    report
+        .results
+        .sort_unstable_by(|a, b| a.target_id.cmp(&b.target_id));
+    if report
+        .results
+        .windows(2)
+        .any(|pair| pair[0].target_id == pair[1].target_id)
+    {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let mut tx = state.db.begin().await.map_err(unavailable)?;
+    for event in report.results {
+        let checked_at = time(&event.checked_at)?;
+        if event.target_id.is_empty()
+            || event.target_id.len() > 100
+            || !matches!(
+                event.kind.as_str(),
+                "POS_PC" | "PRINTER" | "SCANNER" | "EDC"
+            )
+            || !matches!(event.status.as_str(), "ONLINE" | "OFFLINE")
+            || checked_at > timestamp
+            || !(0..=9_000).contains(&event.latency_ms)
+        {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        if !crate::infrastructure::store_cmdb::record_health(
+            &mut tx,
+            &agent,
+            &event.target_id,
+            event.store_id,
+            event.equipment_id,
+            &event.kind,
+            &event.status,
+            checked_at,
+            event.latency_ms,
+        )
+        .await
+        .map_err(unavailable)?
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    }
+    tx.commit().await.map_err(unavailable)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Sensor {
+    cpu_temperature_c: Option<f64>,
+    fan_rpm: Option<f64>,
+    power_watts: Option<f64>,
+}
+
+pub(crate) async fn dcim_sensor(
+    State(state): State<AgentState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, StatusCode> {
+    let (agent, timestamp, reading) = authenticate::<Sensor>(&state, &headers, &body).await?;
+    if reading.cpu_temperature_c.is_none()
+        && reading.fan_rpm.is_none()
+        && reading.power_watts.is_none()
+        || reading
+            .cpu_temperature_c
+            .is_some_and(|v| !(-100.0..=250.0).contains(&v))
+        || reading
+            .fan_rpm
+            .is_some_and(|v| !(0.0..=150_000.0).contains(&v))
+        || reading
+            .power_watts
+            .is_some_and(|v| !(0.0..=100_000.0).contains(&v))
+    {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    sqlx::query(
+        "INSERT INTO trx_dcim_sensor AS s(server_id,measured_at,cpu_temperature_c,fan_rpm,power_watts)
+         VALUES ($1,to_timestamp($2),$3,$4,$5)
+         ON CONFLICT(server_id) DO UPDATE SET measured_at=excluded.measured_at,
+             cpu_temperature_c=excluded.cpu_temperature_c,fan_rpm=excluded.fan_rpm,power_watts=excluded.power_watts
+         WHERE s.measured_at IS NULL OR s.measured_at<excluded.measured_at",
+    ).bind(agent.server_id).bind(timestamp).bind(reading.cpu_temperature_c).bind(reading.fan_rpm).bind(reading.power_watts)
+     .execute(&state.db).await.map_err(unavailable)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Overheat {
+    #[serde(rename = "type")]
+    kind: String,
+    temperature_c: f64,
+    threshold_c: f64,
+}
+
+pub(crate) async fn dcim_overheat(
+    State(state): State<AgentState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, StatusCode> {
+    let (agent, timestamp, alert) = authenticate::<Overheat>(&state, &headers, &body).await?;
+    if alert.kind != "CPU_OVERHEAT"
+        || alert.threshold_c != 85.0
+        || alert.temperature_c <= alert.threshold_c
+        || alert.temperature_c > 250.0
+    {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    sqlx::query(
+        "INSERT INTO trx_dcim_sensor AS s(server_id,overheated_at,overheat_temperature_c)
+         VALUES ($1,to_timestamp($2),$3)
+         ON CONFLICT(server_id) DO UPDATE SET overheated_at=excluded.overheated_at,
+              overheat_temperature_c=excluded.overheat_temperature_c
+         WHERE s.overheated_at IS NULL OR s.overheated_at<excluded.overheated_at",
+    )
+    .bind(agent.server_id)
+    .bind(timestamp)
+    .bind(alert.temperature_c)
+    .execute(&state.db)
+    .await
+    .map_err(unavailable)?;
+    Ok(StatusCode::NO_CONTENT)
+}

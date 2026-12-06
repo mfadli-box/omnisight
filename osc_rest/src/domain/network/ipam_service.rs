@@ -45,3 +45,10 @@ impl Status {
         }
     }
 }
+
+pub fn valid_mac(value: &str) -> bool {
+    value.len() == 17
+        && value
+            .split(':')
+            .all(|part| part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}

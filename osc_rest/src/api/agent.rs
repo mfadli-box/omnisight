@@ -5,7 +5,10 @@ use crate::{
 use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, State},
-    http::{header::AUTHORIZATION, HeaderMap, StatusCode},
+    http::{
+        header::{AUTHORIZATION, CACHE_CONTROL},
+        HeaderMap, StatusCode,
+    },
     routing::{get, post},
     Json, Router,
 };
@@ -30,7 +33,7 @@ pub(crate) struct Assignment {
     encrypted_key: Option<String>,
     pub(crate) agent_id: String,
     pub(crate) company_id: Uuid,
-    area_id: Uuid,
+    pub(crate) area_id: Uuid,
     store_id: String,
     company_code: String,
     area_code: String,
@@ -55,6 +58,7 @@ pub fn router(db: PgPool, secrets: &str) -> Result<Router, &'static str> {
         .transpose()?;
     Ok(Router::new()
         .route("/api/v1/agent/tenant-context", get(tenant_context))
+        .route("/api/v1/agent/register", post(register))
         .route("/api/v1/telemetry/agent", post(ingest))
         .route(
             "/api/v1/agent/probe-report",
@@ -67,6 +71,23 @@ pub fn router(db: PgPool, secrets: &str) -> Result<Router, &'static str> {
         .route(
             "/api/v1/agent/docker-metrics",
             post(super::agent_reports::docker_metrics),
+        )
+        .route(
+            "/api/v1/agent/ipam-observations",
+            post(super::agent_reports::ipam),
+        )
+        .route(
+            "/api/v1/agent/store-health",
+            post(super::agent_reports::store_health),
+        )
+        .route("/api/v1/agent/work-log", post(super::work_log::register))
+        .route(
+            "/api/v1/agent/dcim-sensors",
+            post(super::agent_reports::dcim_sensor),
+        )
+        .route(
+            "/api/v1/agent/dcim-overheat",
+            post(super::agent_reports::dcim_overheat),
         )
         .layer(DefaultBodyLimit::max(512 * 1024))
         .with_state(AgentState {
@@ -179,22 +200,30 @@ async fn tenant_context(
     State(state): State<AgentState>,
     headers: HeaderMap,
 ) -> Result<Json<Assignment>, StatusCode> {
-    let id = headers.get("x-agent-id").and_then(|v| v.to_str().ok());
-    let token = headers
-        .get(AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "));
-    let (Some(id), Some(token)) = (id, token) else {
-        return Err(StatusCode::UNAUTHORIZED);
-    };
-    let assignment = state.assignment(id).await?;
-    // Verifikasi digest berukuran tetap agar perbandingan tidak bergantung pada panjang token.
-    let verifier = state.signing_key(&assignment)?;
-    let candidate = hmac::Key::new(hmac::HMAC_SHA256, token.as_bytes());
-    let label = b"omnisight-agent-tenant-context";
-    hmac::verify(&verifier, label, hmac::sign(&candidate, label).as_ref())
-        .map_err(|_| StatusCode::UNAUTHORIZED)?;
-    Ok(Json(assignment))
+    Ok(Json(state.authenticate_bearer(&headers).await?))
+}
+
+impl AgentState {
+    pub(crate) async fn authenticate_bearer(
+        &self,
+        headers: &HeaderMap,
+    ) -> Result<Assignment, StatusCode> {
+        let id = headers.get("x-agent-id").and_then(|v| v.to_str().ok());
+        let token = headers
+            .get(AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "));
+        let (Some(id), Some(token)) = (id, token) else {
+            return Err(StatusCode::UNAUTHORIZED);
+        };
+        let assignment = self.assignment(id).await?;
+        let verifier = self.signing_key(&assignment)?;
+        let candidate = hmac::Key::new(hmac::HMAC_SHA256, token.as_bytes());
+        let label = b"omnisight-agent-tenant-context";
+        hmac::verify(&verifier, label, hmac::sign(&candidate, label).as_ref())
+            .map_err(|_| StatusCode::UNAUTHORIZED)?;
+        Ok(assignment)
+    }
 }
 
 async fn ingest(
@@ -313,4 +342,128 @@ async fn list_metrics(
     .await
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(Json(rows))
+}
+
+#[derive(Deserialize)]
+struct HostFingerprint {
+    fingerprint: String,
+}
+
+#[derive(Serialize)]
+struct IssuedIdentity {
+    agent_id: String,
+    agent_token: String,
+}
+
+fn hex_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+async fn register(
+    State(state): State<AgentState>,
+    headers: HeaderMap,
+    Json(host): Json<HostFingerprint>,
+) -> Result<
+    (
+        [(axum::http::HeaderName, &'static str); 1],
+        Json<IssuedIdentity>,
+    ),
+    StatusCode,
+> {
+    let bootstrap = headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .filter(|value| hex_digest(value))
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    if !hex_digest(&host.fingerprint) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let vault = state
+        .vault
+        .as_ref()
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let hash = data_encoding::HEXLOWER
+        .encode(ring::digest::digest(&ring::digest::SHA256, bootstrap.as_bytes()).as_ref());
+    let unavailable = |_| StatusCode::SERVICE_UNAVAILABLE;
+    let mut tx = state.db.begin().await.map_err(unavailable)?;
+    let (server, registered, prior, issued): (Uuid, Option<String>, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT e.server_id,s.agent_node_id,e.fingerprint,e.issued_agent_id
+         FROM dat_agent_enrollment e JOIN dat_server s USING(server_id) JOIN dat_company c USING(company_id)
+         WHERE e.token_hash=$1 AND e.expires_at>now() AND s.is_active AND c.is_active
+         FOR UPDATE OF e,s",
+    ).bind(&hash).fetch_optional(&mut *tx).await.map_err(unavailable)?.ok_or(StatusCode::UNAUTHORIZED)?;
+    let key_scope = format!("agent/{server}/hmac");
+    let identity = if let Some(issued_id) = issued {
+        if prior.as_deref() != Some(&host.fingerprint) || registered.as_ref() != Some(&issued_id) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let envelope: String = sqlx::query_scalar(
+            "SELECT hmac_secret_enc FROM dat_agent_config
+             WHERE server_id=$1 AND hmac_secret_enc IS NOT NULL AND telemetry_enabled",
+        )
+        .bind(server)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?
+        .ok_or(StatusCode::FORBIDDEN)?;
+        let key = vault
+            .open(&envelope, &key_scope)
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        IssuedIdentity {
+            agent_id: issued_id,
+            agent_token: String::from_utf8(key).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
+        }
+    } else {
+        if registered.is_some() {
+            return Err(StatusCode::CONFLICT);
+        }
+        let agent_id = format!("node-{}", Uuid::new_v4().simple());
+        let mut secret = [0u8; 32];
+        use ring::rand::SecureRandom;
+        ring::rand::SystemRandom::new()
+            .fill(&mut secret)
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        let agent_token = data_encoding::HEXLOWER.encode(&secret);
+        let envelope = vault
+            .seal(&agent_token, &key_scope)
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        sqlx::query("UPDATE dat_server SET agent_node_id=$2 WHERE server_id=$1")
+            .bind(server)
+            .bind(&agent_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let changed = sqlx::query(
+            "INSERT INTO dat_agent_config(server_id,hmac_secret_enc) VALUES($1,$2)
+             ON CONFLICT(server_id) DO UPDATE SET hmac_secret_enc=excluded.hmac_secret_enc
+             WHERE dat_agent_config.telemetry_enabled AND dat_agent_config.hmac_secret_enc IS NULL",
+        )
+        .bind(server)
+        .bind(envelope)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if changed.rows_affected() == 0 {
+            return Err(StatusCode::CONFLICT);
+        }
+        sqlx::query(
+            "UPDATE dat_agent_enrollment SET fingerprint=$2,issued_agent_id=$3 WHERE token_hash=$1",
+        )
+        .bind(&hash)
+        .bind(&host.fingerprint)
+        .bind(&agent_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        IssuedIdentity {
+            agent_id,
+            agent_token,
+        }
+    };
+    tx.commit().await.map_err(unavailable)?;
+    Ok(([(CACHE_CONTROL, "no-store")], Json(identity)))
 }

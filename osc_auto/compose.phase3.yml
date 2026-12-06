@@ -1,0 +1,20 @@
+services:
+  osc_auto:
+    environment:
+      OMNISIGHT_STORE_TARGETS_FILE: /app/store-targets.json
+      OMNISIGHT_STORE_REPORT_URL: http://127.0.0.1:36664/api/v1/agent/store-health
+      OMNISIGHT_IPAM_INVENTORY_FILE: /app/ipam-inventory.json
+      OMNISIGHT_IPAM_REPORT_URL: http://127.0.0.1:36664/api/v1/agent/ipam-observations
+    volumes:
+      - type: bind
+        source: ${COMPOSE_AGENT_STORE_TARGETS_FILE:?Set the local store targets file}
+        target: /app/store-targets.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${COMPOSE_AGENT_IPAM_INVENTORY_FILE:?Set the local IPAM inventory file}
+        target: /app/ipam-inventory.json
+        read_only: true
+        bind:
+          create_host_path: false

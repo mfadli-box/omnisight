@@ -130,8 +130,8 @@ func LoadSubnets(path string) ([]Subnet, error) {
 	if decoder.Decode(&trailing) != io.EOF {
 		return nil, errors.New("IPAM inventory has trailing data")
 	}
-	if len(subnets) == 0 || len(subnets) > 256 {
-		return nil, errors.New("IPAM inventory requires 1 to 256 subnets")
+	if subnets == nil || len(subnets) > 256 {
+		return nil, errors.New("IPAM inventory must be an array of up to 256 subnets")
 	}
 	for _, subnet := range subnets {
 		prefix, err := netip.ParsePrefix(subnet.CIDR)

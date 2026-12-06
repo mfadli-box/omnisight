@@ -126,6 +126,34 @@ cargo build --locked --manifest-path osc_rest/Cargo.toml
 python3 osc_docs/test_flows/phase2_docker.py
 ```
 
+### Menjalankan OmniSight Tahap 3
+
+Tahap 3 menambahkan inventaris perangkat dan akun toko (AM01), rak 42U (AM02), CMDB toko (AM03), IPAM (NP02), serta perluasan PAM dan SIEM (SE01/SE02). Instalasi baru menjalankan migrasi melalui bootstrap PostgreSQL. Untuk volume yang sudah ada, buat cadangan dan jalankan migrasi berikut saat jendela pemeliharaan.
+
+```bash
+cat osc_rest/src/infrastructure/{cm03,am02,am03,np02}.sql osc_base/init/P3-FIX.sql |
+  docker compose exec -T osc_base sh -c \
+    'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1'
+```
+
+Untuk mempertahankan fitur Docker Tahap 2, ekspor `CT01_DOCKER_GID` seperti di atas dan gunakan override CT01. Sertakan override Agent Tahap 2 jika telemetri kontainer atau probe Agent sudah dikonfigurasi. Bangun dan perbarui tiga aplikasi setelah migrasi.
+
+```bash
+docker compose -f docker-compose.yml -f osc_rest/compose.ct01.yml \
+  up -d --build --no-deps --wait osc_rest osc_site osc_auto
+```
+
+Untuk akun peninjau pada tenant demo, jalankan `osc_base/script/demo_phase3.sql` dengan `docker compose exec -T osc_base` dan perintah `psql` di atas, lalu masuk ulang untuk memuat izin terbaru. Skrip mengisi rak, perangkat toko, dan subnet dokumentasi IPv4 `192.0.2.0/24`. Buka [OmniSight](http://localhost:36665/login) dari host Docker. Dari ponsel, gunakan origin HTTPS yang terdaftar di `APP_ORIGIN`. Pertahankan `APP_LOCAL_ORIGIN=http://localhost:36665` untuk pemeriksaan dari host.
+
+- `STORE_ACCOUNT_ENCRYPTION_KEY` adalah kunci vault akun merchant Base64 32 byte. `AM01_ENCRYPTION_KEY` tetap didukung dan memiliki prioritas untuk instalasi lama. Gunakan `PAM_SSH_HOST_PINS` untuk host SSH terdaftar dan `SIEM_ENCRYPTION_KEY` untuk ingest SIEM.
+- Untuk rotasi partisi pada kebijakan aktif, gunakan override `osc_rest/compose.cm03.yml` dengan `CM03_ROTATION_DATABASE_URL`. Skrip `osc_base/script/cm03_ipam_rotation_role.sql` menyiapkan role khusus untuk kebijakan log IPAM. Berikan `ROTATION_PASSWORD` ke proses `psql` melalui pengelola rahasia.
+- Tambahkan `osc_auto/compose.phase3.yml` untuk mengirim kesehatan perangkat AM03 dan observasi ARP/NDP NP02. Set `COMPOSE_AGENT_STORE_TARGETS_FILE` dan `COMPOSE_AGENT_IPAM_INVENTORY_FILE` ke berkas JSON lokal. Gunakan `[]` untuk worker yang belum dikonfigurasi. Format target mengikuti `osc_auto/internal/store/equipment_checker.go` dan format inventaris subnet mengikuti `osc_auto/internal/ipam/arp_scanner.go`.
+- Daftarkan setiap target AM03 pada `dat_store_health_target` dengan identitas Agent, toko, perangkat, dan jenis yang sesuai. Isi `reporter_id` dengan pengguna aktif yang mendapat akses perusahaan dan area toko untuk mengaktifkan tiket otomatis saat perangkat berubah menjadi offline. Peta IPAM menampilkan subnet IPv4 /24 yang dapat diakses dari area aktif. Observasi Agent dicatat untuk subnet pada area penempatan Agent.
+- Agent mandiri dapat mendaftar melalui `OMNISIGHT_REGISTRATION_URL` berakhiran `/api/v1/agent/register` pada origin HTTPS. Buat token bootstrap acak 32 byte dalam format hex lowercase, lalu simpan hanya hash SHA-256 dari **teks hex token** di `dat_agent_enrollment.token_hash`. Kaitkan baris ke server aktif yang belum memiliki `agent_node_id`, dengan `expires_at` yang singkat. Berikan token ke `OMNISIGHT_ENROLLMENT_TOKEN` dan kunci AES-256 lokal ke `OMNISIGHT_AGENT_KEY` melalui pengelola rahasia. Identitas hasil registrasi disimpan terenkripsi. Agent Compose yang sudah diprovisi tetap memakai `AGENT_NODE_ID` dan `AGENT_SECRET`.
+- Untuk sensor DCIM, atur `OMNISIGHT_DCIM_TELEMETRY_URL` dan `OMNISIGHT_DCIM_ALERT_URL` pada Agent ke endpoint `/api/v1/agent/dcim-sensors` dan `/api/v1/agent/dcim-overheat`. Gunakan Agent dengan akses IPMI yang disetujui atau konfigurasikan OpenBMC pada Agent.
+- Untuk laporan AG02, daftarkan pemetaan server ke profil AI di `dat_worklog_agent`. Setiap perusahaan menggunakan direktori `AG02_NOTE_DIR/<company_id>` pada Backend. Berkas dan checksum harus sama dengan direktori yang dibaca Agent. Override `osc_rest/compose.ag02.yml` memasang kedua direktori pada Compose. Pengiriman ke Directus membutuhkan `AG02_TOKEN_KEY`, daftar URL HTTPS yang diizinkan, dan konfigurasi tenant pada `dat_directus_config`.
+- Suite `python3 osc_docs/test_flows/phase3_docker.py` membutuhkan PostgreSQL Docker sementara, `psycopg`, `argon2-cffi`, toolchain Rust, dan binary debug backend hasil `cargo build --locked --manifest-path osc_rest/Cargo.toml`. Suite memeriksa bootstrap, pengulangan migrasi, inventaris, vault, rak, alokasi IP, serta laporan Agent AM03 dan NP02.
+
 ### QA terisolasi
 
 Setelah build aplikasi, jalankan QA melalui PostgreSQL Docker sementara. Pastikan port loopback 8080 tersedia untuk backend uji dan siapkan `psycopg` serta `argon2-cffi` di lingkungan Python.

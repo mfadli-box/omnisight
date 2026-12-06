@@ -45,6 +45,11 @@ services:
       - ./osc_base/init/03_log.sql:/opt/omnisight/init/03_log.sql:ro
       - ./osc_base/init/P1-FIX.sql:/opt/omnisight/init/P1-FIX.sql:ro
       - ./osc_base/init/P2-FIX.sql:/opt/omnisight/init/P2-FIX.sql:ro
+      - ./osc_base/init/P3-FIX.sql:/opt/omnisight/init/P3-FIX.sql:ro
+      - ./osc_rest/src/infrastructure/cm03.sql:/opt/omnisight/init/cm03.sql:ro
+      - ./osc_rest/src/infrastructure/am02.sql:/opt/omnisight/init/am02.sql:ro
+      - ./osc_rest/src/infrastructure/am03.sql:/opt/omnisight/init/am03.sql:ro
+      - ./osc_rest/src/infrastructure/np02.sql:/opt/omnisight/init/np02.sql:ro
       - ./osc_base/init/00_bootstrap.sh:/docker-entrypoint-initdb.d/00_bootstrap.sh:ro
     healthcheck:
       test:
@@ -164,7 +169,10 @@ services:
       CT02_AUDIT_KEY: ${CT02_AUDIT_KEY:-}
       CT02_SERVER_ID: ${CT02_SERVER_ID:-}
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-omnisight}
-      STORE_ACCOUNT_ENCRYPTION_KEY: ${STORE_ACCOUNT_ENCRYPTION_KEY:?Set a dedicated base64-encoded 32-byte store vault key}
+      STORE_ACCOUNT_ENCRYPTION_KEY: ${STORE_ACCOUNT_ENCRYPTION_KEY:-}
+      AM01_ENCRYPTION_KEY: ${AM01_ENCRYPTION_KEY:-}
+      SIEM_ENCRYPTION_KEY: ${SIEM_ENCRYPTION_KEY:-}
+      PAM_SSH_HOST_PINS: ${PAM_SSH_HOST_PINS:-}
       SNMP_ENCRYPTION_KEY: ${SNMP_ENCRYPTION_KEY:?Set a dedicated base64-encoded 32-byte SNMP key}
     volumes:
       - type: bind

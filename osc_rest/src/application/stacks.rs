@@ -8,13 +8,34 @@ use uuid::Uuid;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Deploy {
-    pub compose_yaml: String,
+    pub compose_yaml: Option<String>,
+    pub compose_content: Option<String>,
+    pub host_id: Option<Uuid>,
+    pub stack_name: Option<String>,
     pub env_vars_encrypted: Option<String>,
 }
 
 impl Deploy {
-    pub fn prepare(&self, company: Uuid, name: &str) -> Result<(Compose, Vec<String>), Error> {
-        let spec = Compose::parse(&self.compose_yaml)?;
+    pub fn content(&self, name: &str) -> Result<&str, Error> {
+        match (
+            &self.compose_content,
+            &self.compose_yaml,
+            self.host_id,
+            self.stack_name.as_deref(),
+        ) {
+            (Some(content), None, Some(_), Some(stack)) if stack == name => Ok(content),
+            (None, Some(yaml), None, None) => Ok(yaml),
+            _ => Err(Error::Invalid),
+        }
+    }
+
+    pub fn prepare(
+        &self,
+        company: Uuid,
+        name: &str,
+        content: &str,
+    ) -> Result<(Compose, Vec<String>), Error> {
+        let spec = Compose::parse(content)?;
         let Some(envelope) = &self.env_vars_encrypted else {
             return Ok((spec, vec![]));
         };

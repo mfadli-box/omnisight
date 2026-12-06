@@ -1,0 +1,24 @@
+services:
+  osc_rest:
+    environment:
+      AG02_NOTE_DIR: /app/work-logs
+      AG02_TOKEN_KEY: ${AG02_TOKEN_KEY:-}
+      AG02_DIRECTUS_ALLOWED_URLS: ${AG02_DIRECTUS_ALLOWED_URLS:-}
+    volumes:
+      - type: bind
+        source: ${COMPOSE_WORKLOG_ROOT:?Set the work log root containing company directories}
+        target: /app/work-logs
+        read_only: true
+        bind:
+          create_host_path: false
+  osc_auto:
+    environment:
+      OMNISIGHT_WORKLOG_URL: ${COMPOSE_AGENT_WORKLOG_URL:?Set the HTTPS work log registration URL}
+      OMNISIGHT_WORKLOG_DIR: /app/work-logs
+    volumes:
+      - type: bind
+        source: ${COMPOSE_AGENT_WORKLOG_DIR:?Set the work log directory assigned to the agent company}
+        target: /app/work-logs
+        read_only: true
+        bind:
+          create_host_path: false

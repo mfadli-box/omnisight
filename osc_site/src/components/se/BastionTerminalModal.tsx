@@ -4,17 +4,21 @@ import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import { downloadRdp } from "@/services/pam";
 
-type Props = { credentialId: string; title: string; onClose: () => void };
+type Props = { credentialId: string; title: string; company: string; protocol: "SSH" | "RDP"; onClose: () => void };
 
-export default function BastionTerminalModal({ credentialId, title, onClose }: Props) {
+export default function BastionTerminalModal({ credentialId, title, company, protocol, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const rdpRequest = useRef<AbortController | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
-  const [status, setStatus] = useState("Menghubungkan…");
+  const [status, setStatus] = useState(protocol === "SSH" ? "Menghubungkan…" : "");
+  const [downloading, setDownloading] = useState(false);
   useEffect(() => {
     const modal = dialog.current!;
-    const element = viewport.current!;
     modal.showModal();
+    if (protocol === "RDP") return () => { rdpRequest.current?.abort(); modal.close(); };
+    const element = viewport.current!;
     const request = new AbortController();
     const tty = new Terminal({ disableStdin: true, scrollback: 2000 });
     const fit = new FitAddon();
@@ -29,7 +33,7 @@ export default function BastionTerminalModal({ credentialId, title, onClose }: P
     });
     async function connect() {
       const response = await fetch("/api/proxy/pam/ssh/ticket/" + encodeURIComponent(credentialId), {
-        method: "POST", cache: "no-store", redirect: "error", signal: request.signal,
+        method: "POST", headers: { "X-Company-ID": company }, cache: "no-store", redirect: "error", signal: request.signal,
       });
       if (request.signal.aborted) return;
       if (!response.ok) {
@@ -65,15 +69,44 @@ export default function BastionTerminalModal({ credentialId, title, onClose }: P
       tty.dispose();
       modal.close();
     };
-  }, [credentialId]);
+  }, [company, credentialId, protocol]);
+
+  async function launchRdp() {
+    if (downloading) return;
+    const request = new AbortController();
+    rdpRequest.current = request;
+    setDownloading(true);
+    setStatus("");
+    try {
+      const blob = await downloadRdp(company, credentialId, request.signal);
+      if (request.signal.aborted) return;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "omnisight.rdp";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setStatus("Buka berkas yang diunduh di klien Remote Desktop.");
+    } catch (error) {
+      if (!request.signal.aborted) setStatus(error instanceof Error ? error.message : "Unduhan gagal.");
+    } finally {
+      if (!request.signal.aborted) setDownloading(false);
+    }
+  }
 
   return <dialog ref={dialog} aria-labelledby="bastion-title" onCancel={onClose}
     className="w-[95vw] max-w-5xl rounded-xl p-4 backdrop:bg-black/50">
     <header className="mb-3 flex items-center justify-between gap-3">
-      <h2 id="bastion-title" className="section-title">Terminal SSH · {title}</h2>
-      <button className="field" onClick={onClose}>Tutup</button>
+      <h2 id="bastion-title" className="section-title">Terminal {protocol} · {title}</h2>
+      <button className="min-h-10 shrink-0 rounded border px-3 text-sm" type="button" onClick={onClose}>Tutup</button>
     </header>
-    <div ref={viewport} className="h-[55vh] bg-black p-2" />
+    {protocol === "SSH" ? <div ref={viewport} className="h-[55dvh] min-w-0 overflow-hidden bg-black p-2" /> :
+      <div className="space-y-3">
+        <p className="text-sm">Unduh berkas koneksi lalu masuk melalui aplikasi Remote Desktop pada perangkat ini.</p>
+        <button type="button" className="primary sm:w-auto" onClick={() => void launchRdp()} disabled={downloading}>
+          {downloading ? "Mengunduh…" : "Unduh koneksi RDP"}
+        </button>
+      </div>}
     <p role="status" className="mt-2 text-sm">{status}</p>
   </dialog>;
 }

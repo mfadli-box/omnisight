@@ -44,7 +44,7 @@ class Registration(unittest.TestCase):
         path = 'osc_note/' + report.name
         agent = os.environ['AG02_TEST_AGENT_ID']
         with self.db.cursor() as cursor:
-            cursor.execute('SELECT count(*) FROM trx_ai_work_log WHERE agent_id = %s AND doc_path = %s', (agent, path))
+            cursor.execute('SELECT count(*) FROM trx_ai_work_log l JOIN dat_server s ON s.server_id=l.source_server_id WHERE s.agent_node_id=%s AND l.doc_path=%s', (agent, path))
             self.assertEqual(cursor.fetchone()[0], 0, 'Gunakan laporan uji yang belum terdaftar')
         payload = json.dumps({'agent_id': agent, 'doc_path': path, 'filename': report.name,
                               'checksum_sha256': hashlib.sha256(content).hexdigest(),
@@ -60,7 +60,7 @@ class Registration(unittest.TestCase):
         with build_opener(NoRedirect()).open(request, timeout=10) as response:
             self.assertTrue(200 <= response.status < 300)
         with self.db.cursor() as cursor:
-            cursor.execute('SELECT count(*) FROM trx_ai_work_log l JOIN trx_directus_sync_queue q USING (log_id) WHERE l.agent_id = %s AND l.doc_path = %s', (agent, path))
+            cursor.execute('SELECT count(*) FROM trx_ai_work_log l JOIN trx_directus_sync_queue q USING (log_id) JOIN dat_server s ON s.server_id=l.source_server_id WHERE s.agent_node_id=%s AND l.doc_path=%s', (agent, path))
             self.assertGreater(cursor.fetchone()[0], 0, 'Laporan belum tercatat dalam antrean')
 
 

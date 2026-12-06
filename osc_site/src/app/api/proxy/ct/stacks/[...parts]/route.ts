@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { trustedOrigin } from "@/services/origin";
-import { deploySchema, stackAction, stackName, stackStatus } from "@/validations/stacks.schema";
+import { deployBodyLimit, deploySchema, stackAction, stackName, stackStatus } from "@/validations/stacks.schema";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
@@ -24,9 +24,9 @@ async function handle(request: NextRequest, { params }: { params: Promise<{ part
     if (!request.headers.get("content-type")?.startsWith("application/json")) return empty(415);
     const length = Number(request.headers.get("content-length") ?? NaN);
     if (!Number.isSafeInteger(length) || length < 0) return empty(411);
-    if (length > 128 * 1024) return empty(413);
+    if (length > deployBodyLimit) return empty(413);
     const payload = deploySchema.safeParse(await request.json().catch(() => null));
-    if (!payload.success) return empty(400);
+    if (!payload.success || payload.data.stack_name !== name) return empty(400);
     body = JSON.stringify(payload.data);
   }
   try {
@@ -36,7 +36,7 @@ async function handle(request: NextRequest, { params }: { params: Promise<{ part
       method: request.method, body, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
       cache: "no-store", redirect: "error", signal: AbortSignal.timeout(60000),
     });
-    if (!upstream.ok) return empty([400, 401, 403, 404, 409, 413, 503].includes(upstream.status) ? upstream.status : 502);
+    if (!upstream.ok) return empty([400, 401, 403, 404, 409, 412, 413, 503].includes(upstream.status) ? upstream.status : 502);
     if (write) return empty(upstream.status === 204 ? 204 : 502);
     const result = stackStatus.safeParse(await upstream.json());
     return result.success ? NextResponse.json(result.data, { headers }) : empty(502);

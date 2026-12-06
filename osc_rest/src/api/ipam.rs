@@ -23,6 +23,10 @@ pub fn router(db: PgPool, jwt: &str) -> Result<Router, &'static str> {
     };
     Ok(Router::new()
         .route(
+            "/api/v1/np/ipam/subnets",
+            get(subnets).layer(policy(Action::Read)?),
+        )
+        .route(
             "/api/v1/np/ipam/subnets/{id}/available",
             get(available).layer(policy(Action::Read)?),
         )
@@ -35,6 +39,10 @@ pub fn router(db: PgPool, jwt: &str) -> Result<Router, &'static str> {
         .route(
             "/api/v1/np/ipam/subnets/{id}/allocations/{ip}",
             patch(set_status).layer(policy(Action::Update)?),
+        )
+        .route(
+            "/api/v1/np/ipam/subnets/{id}/observations",
+            get(observations).layer(policy(Action::Read)?),
         )
         .with_state(db))
 }
@@ -55,6 +63,20 @@ async fn scope(db: &PgPool, t: &TenantContext, id: Uuid) -> Result<(Tx, Subnet),
         .map_err(error)
 }
 
+async fn subnets(
+    State(db): State<PgPool>,
+    Extension(t): Extension<TenantContext>,
+) -> Result<Json<Vec<Value>>, StatusCode> {
+    let mut tx = crate::infrastructure::area_scope::for_user(&db, t.user_id, t.company_id)
+        .await
+        .map_err(error)?;
+    Ok(Json(
+        ipam::subnets(&mut tx, t.company_id, t.area_id, t.user_id)
+            .await
+            .map_err(error)?,
+    ))
+}
+
 async fn available(
     State(db): State<PgPool>,
     Extension(t): Extension<TenantContext>,
@@ -66,6 +88,19 @@ async fn available(
     Ok(Json(
         json!({"cidr_prefix":subnet.network.to_string(),"gateway_ip":subnet.gateway,
         "first_host":first,"last_host":last,"available_ip":ip}),
+    ))
+}
+
+async fn observations(
+    State(db): State<PgPool>,
+    Extension(t): Extension<TenantContext>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<Value>>, StatusCode> {
+    let (mut tx, _) = scope(&db, &t, id).await?;
+    Ok(Json(
+        ipam::observations(&mut tx, id, t.company_id)
+            .await
+            .map_err(error)?,
     ))
 }
 

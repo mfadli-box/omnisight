@@ -24,11 +24,6 @@ export default function MonacoComposeEditor({ onChange }: {
     });
     const listener = model.onDidChangeContent(() => {
       const yaml = model.getValue();
-      if (new Blob([JSON.stringify({ compose_yaml: yaml })]).size > 128 * 1024) {
-        monaco.editor.setModelMarkers(model, "compose", []);
-        onChange(yaml, "Ukuran permintaan melebihi 128 KiB.");
-        return;
-      }
       const errors = parseDocument(yaml, { prettyErrors: false }).errors;
       monaco.editor.setModelMarkers(model, "compose", errors.map(error => {
         const start = model.getPositionAt(error.pos[0]);

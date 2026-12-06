@@ -18,6 +18,18 @@ pub async fn inventory(
         'company',jsonb_build_object('id',c.company_id,'name',c.company_name),
         'area',jsonb_build_object('id',a.area_id,'name',a.area_name),
         'store',jsonb_build_object('id',s.store_id,'name',s.store_name,'code',s.store_code),
+        'pos',coalesce((SELECT jsonb_agg(jsonb_build_object('id',p.id,'slot',p.pos_slot,'model',p.pc_model,
+                      'ram',p.ram_capacity,'printer',p.printer_model) ORDER BY p.pos_slot)
+            FROM dat_store_pos p WHERE p.store_id=s.store_id),'[]'),
+        'telephony',coalesce((SELECT jsonb_agg(jsonb_build_object('id',p.id,'ip',host(p.ip_address),'type',p.phone_type)
+                     ORDER BY p.id) FROM dat_store_telephony p WHERE p.store_id=s.store_id),'[]'),
+        'accounts',coalesce((SELECT jsonb_agg(jsonb_build_object('type',p.account_type,'count',p.total) ORDER BY p.account_type)
+            FROM (SELECT account_type,count(*) AS total FROM dat_store_account WHERE store_id=s.store_id GROUP BY account_type) p),'[]'),
+        'health',coalesce((SELECT jsonb_agg(jsonb_build_object('equipment_id',t.equipment_id,'kind',t.kind,
+                  'status',h.status,'checked_at',h.checked_at,'ticket_number',i.ticket_number) ORDER BY t.kind,t.target_id)
+            FROM dat_store_health_target t JOIN trx_store_equipment_health h USING(target_id)
+            LEFT JOIN trx_ticket_issue i ON i.id=h.ticket_id AND i.company_id=s.company_id
+            WHERE t.store_id=s.store_id),'[]'),
         'edc',coalesce(e.units,'[]'), 'digisign',coalesce((
             SELECT jsonb_agg(to_jsonb(d) ORDER BY d.id) FROM dat_store_digisign d WHERE d.store_id=s.store_id
         ),'[]'))
@@ -101,4 +113,63 @@ pub async fn remove(tx: &mut Tx, store: Uuid, id: Uuid, kind: Kind) -> sqlx::Res
         .bind(id)
         .fetch_one(&mut **tx)
         .await
+}
+
+pub(crate) async fn record_health(
+    tx: &mut Tx,
+    agent: &crate::api::agent::Assignment,
+    target: &str,
+    store: Uuid,
+    equipment: Uuid,
+    kind: &str,
+    status: &str,
+    checked_at: f64,
+    latency_ms: i32,
+) -> sqlx::Result<bool> {
+    let assigned = sqlx::query_scalar::<_, bool>(
+        "SELECT true FROM dat_store_health_target t
+         JOIN dat_store s USING(store_id)
+         JOIN dat_server server ON server.server_id=t.server_id AND server.is_active
+             AND server.company_id=s.company_id AND server.area_id=s.area_id
+         WHERE t.target_id=$1 AND t.server_id=$2 AND t.store_id=$3 AND t.equipment_id=$4 AND t.kind=$5
+           AND s.company_id=$6 AND s.area_id=$7 AND s.is_active
+           AND CASE WHEN t.kind='EDC' THEN EXISTS (
+               SELECT FROM dat_store_edc e WHERE e.id=t.equipment_id AND e.store_id=s.store_id AND e.is_active
+           ) ELSE EXISTS (
+               SELECT FROM dat_store_pos p WHERE p.id=t.equipment_id AND p.store_id=s.store_id AND p.is_active
+           ) END
+         FOR UPDATE OF t",
+    )
+    .bind(target).bind(agent.server_id).bind(store).bind(equipment).bind(kind)
+    .bind(agent.company_id).bind(agent.area_id)
+    .fetch_optional(&mut **tx).await?;
+    if assigned.is_none() {
+        return Ok(false);
+    }
+    sqlx::query(
+        "WITH previous AS (
+            SELECT status,checked_at,ticket_id FROM trx_store_equipment_health WHERE target_id=$1
+         ), new_ticket AS (
+            INSERT INTO trx_ticket_issue(ticket_number,company_id,area_id,store_id,reporter_id,title,description)
+            SELECT 'AM03-' || substr(replace(gen_random_uuid()::text,'-',''),1,24),
+                   s.company_id,s.area_id,s.store_id,u.user_id,'Perangkat toko offline · ' || t.kind,
+                   'Agent OmniSight mendeteksi gangguan konektivitas perangkat terdaftar.'
+            FROM dat_store_health_target t JOIN dat_store s USING(store_id)
+            JOIN dat_user u ON u.user_id=t.reporter_id AND u.is_active
+            JOIN trx_user_company c ON c.company_id=s.company_id AND c.user_id=u.user_id
+            JOIN trx_user_area a ON a.company_id=s.company_id AND a.area_id=s.area_id AND a.user_id=u.user_id
+            WHERE t.target_id=$1 AND $2='OFFLINE'
+              AND NOT EXISTS (SELECT FROM previous WHERE checked_at>=to_timestamp($3) OR status='OFFLINE')
+              AND NOT EXISTS (SELECT FROM trx_ticket_issue i JOIN previous p ON p.ticket_id=i.id
+                              WHERE i.status NOT IN ('RESOLVED','CLOSED'))
+            RETURNING id
+         ) INSERT INTO trx_store_equipment_health AS h(target_id,status,checked_at,latency_ms,ticket_id)
+         VALUES ($1,$2,to_timestamp($3),$4,coalesce((SELECT id FROM new_ticket),(SELECT ticket_id FROM previous)))
+         ON CONFLICT(target_id) DO UPDATE SET status=excluded.status,checked_at=excluded.checked_at,
+            latency_ms=excluded.latency_ms,ticket_id=excluded.ticket_id
+         WHERE h.checked_at<excluded.checked_at",
+    )
+    .bind(target).bind(status).bind(checked_at).bind(latency_ms)
+    .execute(&mut **tx).await?;
+    Ok(true)
 }

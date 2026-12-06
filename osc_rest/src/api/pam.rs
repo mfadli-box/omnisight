@@ -75,8 +75,22 @@ pub fn router(db: PgPool, jwt: &str, key: Option<&str>) -> Result<Router, &'stat
         .route(
             "/api/v1/se/pam/credentials",
             get(list)
-                .route_layer(middleware::from_fn_with_state(read, authorize))
+                .route_layer(middleware::from_fn_with_state(read.clone(), authorize))
                 .merge(post(save).route_layer(middleware::from_fn_with_state(create, authorize))),
+        )
+        .route(
+            "/api/v1/se/pam/sessions",
+            get(sessions::list).route_layer(middleware::from_fn_with_state(read, authorize)),
+        )
+        .route(
+            "/api/v1/se/pam/sessions/{session}/recording",
+            get(sessions::recording)
+                .route_layer(middleware::from_fn_with_state(execute.clone(), authorize)),
+        )
+        .route(
+            "/api/v1/se/pam/credentials/{credential}/rdp",
+            post(sessions::rdp)
+                .route_layer(middleware::from_fn_with_state(execute.clone(), authorize)),
         )
         .route("/ws/v1/pam/ssh", tunnel.clone())
         .route(
@@ -188,3 +202,5 @@ async fn save(
 }
 
 mod bastion;
+
+mod sessions;

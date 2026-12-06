@@ -35,6 +35,26 @@ pub fn valid_name(name: &str) -> bool {
         && &b[12..] == b".md"
 }
 
+pub(crate) fn report_file(
+    root: &Path,
+    name: &str,
+    company: uuid::Uuid,
+    checksum: Option<&str>,
+) -> PathBuf {
+    match checksum {
+        Some(_) => root.join(company.to_string()).join(name),
+        None => root.join(name),
+    }
+}
+
+pub(crate) fn read_checked(path: &Path, expected: Option<&str>) -> Result<String, Error> {
+    let content = read(path)?;
+    if expected.is_some_and(|checksum| hash(&content) != checksum) {
+        return Err(Error::Conflict);
+    }
+    Ok(content)
+}
+
 pub(crate) fn read(path: &Path) -> Result<String, Error> {
     let mut options = fs::OpenOptions::new();
     options.read(true);

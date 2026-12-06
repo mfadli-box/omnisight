@@ -77,6 +77,9 @@ func loadIdentity(path string, key []byte) (agentIdentity, error) {
 	if err != nil {
 		return agentIdentity{}, err
 	}
+	if len(nonce) != aead.NonceSize() {
+		return agentIdentity{}, errors.New("invalid identity nonce size")
+	}
 	plaintext, err := aead.Open(nil, nonce, ciphertext, []byte("omnisight-agent-v1"))
 	if err != nil {
 		return agentIdentity{}, errors.New("identity decryption failed")
@@ -140,6 +143,7 @@ func registerAgent(ctx context.Context, endpoint string, fp hostFingerprint, cli
 		return agentIdentity{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+os.Getenv("OMNISIGHT_ENROLLMENT_TOKEN"))
 	if client == nil {
 		client = &http.Client{}
 	}
@@ -185,6 +189,9 @@ func resolveIdentity(ctx context.Context) (agentIdentity, error) {
 	endpoint := os.Getenv("OMNISIGHT_REGISTRATION_URL")
 	if endpoint == "" {
 		return agentIdentity{}, errors.New("OMNISIGHT_REGISTRATION_URL is required")
+	}
+	if os.Getenv("OMNISIGHT_ENROLLMENT_TOKEN") == "" {
+		return agentIdentity{}, errors.New("OMNISIGHT_ENROLLMENT_TOKEN is required for initial registration")
 	}
 	fp, err := collectFingerprint(ctx)
 	if err != nil {

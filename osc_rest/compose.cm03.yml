@@ -1,0 +1,4 @@
+services:
+  osc_rest:
+    environment:
+      CM03_ROTATION_DATABASE_URL: ${CM03_ROTATION_DATABASE_URL:?Set the restricted log rotation database URL}

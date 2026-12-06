@@ -121,3 +121,77 @@ pub async fn set_status(tx: &mut Tx, id: Uuid, ip: IpAddr, status: Status) -> sq
     .rows_affected()
         == 1)
 }
+
+pub(crate) async fn record_observation(
+    tx: &mut Tx,
+    agent: &crate::api::agent::Assignment,
+    timestamp: f64,
+    subnet: Uuid,
+    ip: IpAddr,
+    mac: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO log_ipam_audit
+            (created_at,company_id,subnet_id,ip_address,existing_mac,requested_mac,event_type,source_server_id)
+         SELECT to_timestamp($1),s.company_id,s.subnet_id,$2::text::inet,a.mac_address,$3::text::macaddr,
+            CASE WHEN a.mac_address IS NULL THEN 'UNKNOWN_IP' ELSE 'MAC_MISMATCH' END,$4
+         FROM dat_ip_subnet s
+         JOIN dat_server server ON server.server_id=$4 AND server.company_id=s.company_id
+                               AND server.area_id=s.area_id AND server.is_active
+         LEFT JOIN trx_ip_allocation a ON a.subnet_id=s.subnet_id AND a.ip_address=$2::text::inet AND a.status<>'FREE'
+         WHERE s.subnet_id=$5 AND s.company_id=$6 AND s.area_id=$7 AND s.is_active
+           AND $2::text::inet <<= s.cidr_prefix AND host($2::text::inet)<>host(s.gateway_ip)
+           AND (a.mac_address IS NULL OR a.mac_address<>$3::text::macaddr)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(timestamp)
+    .bind(ip.to_string())
+    .bind(mac)
+    .bind(agent.server_id)
+    .bind(subnet)
+    .bind(agent.company_id)
+    .bind(agent.area_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn observations(
+    tx: &mut Tx,
+    id: Uuid,
+    company: Uuid,
+) -> sqlx::Result<Vec<serde_json::Value>> {
+    sqlx::query_scalar(
+        "SELECT jsonb_build_object('ip_address',host(ip_address),'mac_address',requested_mac,
+                'reason',event_type,'observed_at',created_at)
+         FROM log_ipam_audit
+         WHERE subnet_id=$1 AND company_id=$2 AND source_server_id IS NOT NULL
+         ORDER BY created_at DESC,ip_address LIMIT 50",
+    )
+    .bind(id)
+    .bind(company)
+    .fetch_all(&mut **tx)
+    .await
+}
+
+pub(crate) async fn subnets(
+    tx: &mut Tx,
+    company: Uuid,
+    area: Option<Uuid>,
+    user: Uuid,
+) -> sqlx::Result<Vec<serde_json::Value>> {
+    sqlx::query_scalar(
+        "SELECT jsonb_build_object('id',s.subnet_id,'label',s.subnet_name,'sublabel',s.cidr_prefix)
+         FROM dat_ip_subnet s
+         WHERE s.company_id=$1 AND s.is_active AND ($2::uuid IS NULL OR s.area_id=$2)
+           AND (s.area_id IS NULL OR EXISTS (SELECT FROM trx_user_area g
+               JOIN dat_area a USING(company_id,area_id) WHERE g.company_id=s.company_id
+               AND g.user_id=$3 AND g.area_id=s.area_id AND a.is_active))
+         ORDER BY s.subnet_name,s.subnet_id",
+    )
+    .bind(company)
+    .bind(area)
+    .bind(user)
+    .fetch_all(&mut **tx)
+    .await
+}

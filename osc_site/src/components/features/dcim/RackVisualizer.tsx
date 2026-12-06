@@ -1,5 +1,6 @@
 "use client";
 
+import { SensorReadings } from "./SensorReadings";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SearchableCombobox, type TenantOption } from "@/components/ui/searchable-combobox";
 import { useTenant } from "@/context/TenantContext";
@@ -160,7 +161,10 @@ export function RackVisualizer() {
   return <main className="space-y-4 p-4 sm:p-6">
     <h1 className="text-2xl font-semibold">Peta rak DCIM</h1>
     {!data ? <p role="status">Memuat perusahaan…</p> : access?.can_read ?
-      <RackSelector key={data.scope.company_id} company={data.scope.company_id} canUpdate={access.can_update} /> :
+      <>
+        <RackSelector key={data.scope.company_id} company={data.scope.company_id} canUpdate={access.can_update} />
+        <SensorReadings key={data.scope.company_id} company={data.scope.company_id} />
+      </> :
       <p role="alert">Anda tidak memiliki izin untuk melihat rak.</p>}
   </main>;
 }

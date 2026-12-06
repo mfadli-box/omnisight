@@ -1,4 +1,4 @@
-use super::work_logger::{read, valid_name};
+use super::work_logger::{read_checked, report_file, valid_name};
 use crate::domain::ag::directus_sync::metadata;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::{redirect::Policy, Client, Url};
@@ -19,6 +19,9 @@ pub fn start(pool: PgPool) -> Result<(), Box<dyn std::error::Error>> {
     let Ok(encoded) = env::var("AG02_TOKEN_KEY") else {
         return Ok(());
     };
+    if encoded.is_empty() {
+        return Ok(());
+    }
     let key = STANDARD
         .decode(encoded)
         .ok()
@@ -98,7 +101,7 @@ async fn response_data(mut response: reqwest::Response) -> Result<Value, &'stati
 impl Worker {
     async fn process(&self, pool: &PgPool) -> Result<bool, sqlx::Error> {
         let mut tx = pool.begin().await?;
-        let job = sqlx::query("SELECT q.queue_id, l.log_id, l.company_id, l.doc_path, l.directus_item_id
+        let job = sqlx::query("SELECT q.queue_id, l.log_id, l.company_id, l.doc_path, l.directus_item_id, l.checksum_sha256
             FROM trx_directus_sync_queue q JOIN trx_ai_work_log l USING(log_id)
             WHERE (q.sync_status='PENDING' OR (q.sync_status='FAILED' AND q.next_retry_at IS NOT NULL))
               AND (q.next_retry_at IS NULL OR q.next_retry_at <= now())
@@ -123,6 +126,8 @@ impl Worker {
                     log,
                     job.try_get("directus_item_id")?,
                     job.try_get("doc_path")?,
+                    job.try_get("company_id")?,
+                    job.try_get("checksum_sha256")?,
                     c.try_get("directus_url")?,
                     c.try_get("collection_name")?,
                     c.try_get("static_token_enc")?,
@@ -161,6 +166,8 @@ impl Worker {
         log: Uuid,
         previous: Option<&str>,
         path: &str,
+        company: Uuid,
+        checksum: Option<String>,
         base: &str,
         collection: &str,
         encrypted: &str,
@@ -169,11 +176,12 @@ impl Worker {
             .strip_prefix("osc_note/")
             .filter(|s| valid_name(s))
             .ok_or("invalid report path")?;
-        let file = self.directory.join(name);
-        let markdown = tokio::task::spawn_blocking(move || read(&file))
-            .await
-            .map_err(|_| "report unavailable")?
-            .map_err(|_| "report unavailable")?;
+        let file = report_file(&self.directory, name, company, checksum.as_deref());
+        let markdown =
+            tokio::task::spawn_blocking(move || read_checked(&file, checksum.as_deref()))
+                .await
+                .map_err(|_| "report unavailable")?
+                .map_err(|_| "report unavailable")?;
         let meta = metadata(&markdown).ok_or("invalid report metadata")?;
         let mut url = Url::parse(base).map_err(|_| "invalid CMS URL")?;
         if !self.bases.contains(&url)
@@ -265,6 +273,9 @@ mod tests {
         ] {
             sqlx::raw_sql(schema).execute(&pool).await?;
         }
+        sqlx::query("ALTER TABLE trx_ai_work_log ADD COLUMN checksum_sha256 text")
+            .execute(&pool)
+            .await?;
         let dir = tempfile::tempdir()?;
         let url = env::var("AG02_TEST_URL")?;
         let auth = env::var("AG02_TEST_TOKEN")?;

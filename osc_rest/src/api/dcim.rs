@@ -23,6 +23,10 @@ pub fn router(db: PgPool, jwt: &str) -> std::result::Result<Router, &'static str
             .map(|p| middleware::from_fn_with_state(p, authorize))
     };
     Ok(Router::new()
+        .route(
+            "/api/v1/am/dcim-sensors",
+            get(sensors).layer(policy(Action::Read)?),
+        )
         .route("/api/v1/am/racks", get(list).layer(policy(Action::Read)?))
         .route(
             "/api/v1/am/racks/{rack_id}",
@@ -58,6 +62,21 @@ fn scope(t: TenantContext) -> Scope {
         user_id: t.user_id,
         company_id: t.company_id,
     }
+}
+
+async fn sensors(
+    State(db): State<PgPool>,
+    Extension(t): Extension<TenantContext>,
+) -> Result<Json<Vec<Value>>> {
+    let rows = sqlx::query_scalar(
+        "SELECT jsonb_build_object('host',s.server_hostname,'measured_at',m.measured_at,
+                                   'cpu_temperature_c',m.cpu_temperature_c,'fan_rpm',m.fan_rpm,'power_watts',m.power_watts,
+                                   'overheated_at',m.overheated_at,'overheat_temperature_c',m.overheat_temperature_c)
+         FROM trx_dcim_sensor m JOIN dat_server s USING(server_id)
+         WHERE s.company_id=$1 AND s.is_active AND ($2::uuid IS NULL OR s.area_id=$2)
+         ORDER BY s.server_hostname,s.server_id",
+    ).bind(t.company_id).bind(t.area_id).fetch_all(&db).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(Json(rows))
 }
 
 async fn list(

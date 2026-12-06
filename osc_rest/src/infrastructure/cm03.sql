@@ -45,7 +45,7 @@ BEGIN
         JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=i.indkey[0]
         WHERE c.relnamespace='public'::regnamespace AND NOT c.relispartition
           AND c.relname ~ '^(dat_|trx_)' AND c.relname NOT IN
-          ('trx_audit_queue','trx_audit_trail')
+          ('trx_audit_queue','trx_audit_trail','trx_store_equipment_health','trx_dcim_sensor')
     LOOP
         EXECUTE format('CREATE OR REPLACE TRIGGER cm03_audit AFTER INSERT OR UPDATE OR DELETE ON public.%I
             FOR EACH ROW EXECUTE FUNCTION public.cm03_capture(%L)', t.relname,t.attname);

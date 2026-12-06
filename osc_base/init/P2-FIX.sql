@@ -18,3 +18,6 @@ CREATE TABLE IF NOT EXISTS trx_agent_docker_metrics (
     containers jsonb NOT NULL
 );
 GRANT SELECT, INSERT, UPDATE, DELETE ON trx_agent_docker_metrics TO omnisight_app;
+
+-- Alamat yang ditampilkan di pemilih host CT01. Engine memakai socket yang sudah dikonfigurasi.
+ALTER TABLE dat_docker_host ADD COLUMN IF NOT EXISTS host_ip inet;

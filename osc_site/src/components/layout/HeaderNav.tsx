@@ -28,13 +28,13 @@ export function HeaderNav() {
     connect();
     return () => { disposed = true; clearTimeout(timer); socket.close(); setOnline(false); };
   }, [data]);
-  return <header className="flex min-h-16 flex-wrap items-center gap-3 border-b bg-white px-4">
+  return <header className="flex min-h-16 items-center gap-2 border-b border-slate-200 bg-white px-3 sm:gap-3 sm:px-5">
+    <button onClick={toggle} aria-label="Buka atau tutup menu" aria-controls="dashboard-mobile-sidebar"
+      aria-expanded={mobileOpen} className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-slate-100 md:hidden"><PanelLeft size={18} /></button>
     <button onClick={toggle} aria-label="Buka atau tutup menu" aria-controls="dashboard-sidebar"
-      aria-expanded={mobileOpen} className="rounded p-2 hover:bg-slate-100 md:hidden"><PanelLeft size={18} /></button>
-    <button onClick={toggle} aria-label="Buka atau tutup menu" aria-controls="dashboard-sidebar"
-      aria-expanded={!collapsed} className="hidden rounded p-2 hover:bg-slate-100 md:block"><PanelLeft size={18} /></button>
+      aria-expanded={!collapsed} className="hidden size-10 shrink-0 place-items-center rounded-lg hover:bg-slate-100 md:grid"><PanelLeft size={18} /></button>
     <Breadcrumbs />
-    <span role="status" className="ml-auto text-xs text-slate-600"><span className={online ? "text-green-700" : "text-slate-400"}>● </span>
-      Agen {online ? "terhubung" : "terputus"}</span><UserProfileDropdown />
+    <span role="status" aria-label={online ? "Kanal status agen terhubung" : "Kanal status agen terputus"} className="ml-auto shrink-0 rounded-full border border-slate-200 px-2 py-1 text-xs text-slate-700"><span aria-hidden className={online ? "text-green-700" : "text-slate-400"}>● </span>
+      <span className="hidden lg:inline">Status </span>Agen</span><UserProfileDropdown />
   </header>;
 }

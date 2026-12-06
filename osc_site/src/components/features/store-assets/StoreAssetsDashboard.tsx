@@ -7,7 +7,9 @@ import { loadStoreAssets } from "@/services/store-assets";
 import type { Scope } from "@/validations/shell.schema";
 import type { StoreAssets } from "@/validations/store-assets.schema";
 
-function Equipment({ edc, digisign }: StoreAssets) {
+const deviceLabel = { POS_PC: "PC kasir", PRINTER: "Printer", SCANNER: "Pemindai", EDC: "EDC" };
+
+function Equipment({ edc, digisign, pos, telephony, accounts, health }: StoreAssets) {
   const cashiers = new Map<string, StoreAssets["edc"]>();
   for (const terminal of edc) {
     const slot = terminal.connect_target || "Belum ditetapkan";
@@ -15,7 +17,36 @@ function Equipment({ edc, digisign }: StoreAssets) {
     group.push(terminal);
     cashiers.set(slot, group);
   }
+  const checks = new Map<string, StoreAssets["health"]>();
+  for (const check of health) {
+    const existing = checks.get(check.equipment_id) ?? [];
+    existing.push(check);
+    checks.set(check.equipment_id, existing);
+  }
+  function statusFor(id: string) {
+    return checks.get(id)?.map(check => <p key={check.kind} className="mt-1 text-sm">
+      {deviceLabel[check.kind]} · <strong>{Date.now() - Date.parse(check.checked_at) > 45000
+        ? "Laporan usang" : check.status === "ONLINE" ? "Terhubung" : "Offline"}</strong>
+      {check.ticket_number && " · Tiket " + check.ticket_number}
+    </p>) ?? <p className="mt-1 text-sm text-slate-600">Belum ada laporan Agent.</p>;
+  }
   return <>
+    <section className="grid gap-3 lg:grid-cols-3">
+      <article className="panel min-w-0 space-y-2 break-words">
+        <h2 className="section-title">Perangkat kasir</h2>
+        {pos.length ? <ul className="divide-y">{pos.map(item => <li key={item.id} className="py-2">
+          <h3 className="font-medium">{item.slot}</h3><p>{item.model} · {item.ram} · {item.printer}</p>
+          {statusFor(item.id)}</li>)}</ul> : <p>Belum ada perangkat kasir.</p>}
+      </article>
+      <article className="panel min-w-0 space-y-2 break-words">
+        <h2 className="section-title">Telepon</h2>
+        {telephony.length ? <ul>{telephony.map(item => <li key={item.id}>{item.type} · {item.ip}</li>)}</ul> : <p>Belum ada telepon.</p>}
+      </article>
+      <article className="panel min-w-0 space-y-2 break-words">
+        <h2 className="section-title">Akun merchant</h2>
+        {accounts.length ? <ul>{accounts.map(item => <li key={item.type}>{item.type} · {item.count} akun</li>)}</ul> : <p>Belum ada akun.</p>}
+      </article>
+    </section>
     <section className="space-y-3">
       <h2 className="text-xl font-semibold">Terminal EDC</h2>
       {!edc.length && <p>Belum ada terminal EDC terdaftar.</p>}
@@ -28,6 +59,7 @@ function Equipment({ edc, digisign }: StoreAssets) {
               <span className="rounded-full border px-2 text-sm">{t.is_active ? "Aktif" : "Nonaktif"}</span>
             </div>
             <p>{t.edc_model} · {t.connection_type}</p>
+            {statusFor(t.id)}
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 text-sm">
               <dt>MID</dt><dd>{t.mid_code}</dd><dt>TID</dt><dd>{t.tid_code}</dd>
             </dl>
@@ -72,10 +104,10 @@ function AreaInventory({ scope }: { scope: Scope }) {
   }}>Coba lagi</button></p>;
   if (!rows) return <p role="status">Memuat inventaris toko…</p>;
   if (!rows.length) return <p>Tidak ada toko yang dapat diakses di area ini.</p>;
-  const current = rows.find(row => row.store.id === selected?.id);
+  const current = rows.find(row => row.store.id === selected?.id) ?? rows[0];
   return <>
     <div className="panel"><div className="max-w-sm">
-      <SearchableCombobox label="Toko" value={selected} onChange={setSelected}
+      <SearchableCombobox label="Toko" value={selected ?? { id: current.store.id, label: current.store.name, sublabel: current.store.code }} onChange={setSelected}
         options={rows.map(({ store }) => ({ id: store.id, label: store.name, sublabel: store.code }))} />
     </div></div>
     {current && <Equipment {...current} />}

@@ -19,4 +19,12 @@ GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO omnisight_app;
 \i /opt/omnisight/init/P1-FIX.sql
 \i /opt/omnisight/init/P2-FIX.sql
 SQL
+
+    psql --no-psqlrc --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+        --set ON_ERROR_STOP=1 \
+        --file=/opt/omnisight/init/cm03.sql \
+        --file=/opt/omnisight/init/am02.sql \
+        --file=/opt/omnisight/init/am03.sql \
+        --file=/opt/omnisight/init/np02.sql \
+        --file=/opt/omnisight/init/P3-FIX.sql
 )

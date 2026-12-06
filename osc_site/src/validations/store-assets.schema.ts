@@ -15,5 +15,13 @@ const player = z.object({
 export const storeAssetsSchema = z.array(z.object({
   store: z.object({ id: z.guid(), name: displayText, code: displayText }),
   edc: z.array(edc), digisign: z.array(player),
+  pos: z.array(z.object({ id: z.guid(), slot: displayText, model: displayText, ram: displayText, printer: displayText })),
+  telephony: z.array(z.object({ id: z.guid(), ip: z.string(), type: displayText })),
+  accounts: z.array(z.object({ type: displayText, count: z.number().int().nonnegative() })),
+  health: z.array(z.object({
+    equipment_id: z.guid(), kind: z.enum(["POS_PC", "PRINTER", "SCANNER", "EDC"]),
+    status: z.enum(["ONLINE", "OFFLINE"]), checked_at: z.iso.datetime({ offset: true }),
+    ticket_number: z.string().nullable(),
+  })),
 }));
 export type StoreAssets = z.infer<typeof storeAssetsSchema>[number];

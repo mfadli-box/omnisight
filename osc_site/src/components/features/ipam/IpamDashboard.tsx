@@ -63,7 +63,7 @@ function SubnetGrid({ scope, id, access, store, stores, servers }: GridProps) {
 
   if (subnet.error) return <p role="alert">{subnet.error} <button onClick={subnet.retry} className="underline">Coba lagi</button></p>;
   if (!subnet.value) return <p role="status">Memuat alokasi…</p>;
-  const { cidr_prefix, gateway_ip, allocations } = subnet.value;
+  const { cidr_prefix, gateway_ip, allocations, observations } = subnet.value;
   const prefix = cidr_prefix.slice(0, -4);
   const rows = new Map(allocations.map(row => [row.ip_address, row]));
   function describe(ip: string) {
@@ -91,6 +91,16 @@ function SubnetGrid({ scope, id, access, store, stores, servers }: GridProps) {
           onClick={() => { setSelected(ip); dialog.current?.showModal(); }}>
           {store && matches && "✓ "}{octet}</button>;
       })}
+    </div>
+    <div>
+      <h3 className="font-medium">Observasi Agent</h3>
+      {observations.length ? <ul className="mt-2 max-h-52 divide-y overflow-auto text-sm">
+        {observations.map((event, index) => <li key={index} className="flex flex-wrap justify-between gap-2 py-2">
+          <span>{event.ip_address} · {event.mac_address}</span>
+          <span>{event.reason === "MAC_MISMATCH" ? "MAC berbeda" : "IP belum dikenali"}</span>
+          <time dateTime={event.observed_at}>{new Date(event.observed_at).toLocaleString("id-ID")}</time>
+        </li>)}
+      </ul> : <p className="text-sm text-slate-600">Belum ada observasi untuk subnet ini.</p>}
     </div>
     <p role="status">{message}</p>
     <dialog ref={dialog} aria-labelledby="ipam-detail-title" onClose={() => setSelected(null)}

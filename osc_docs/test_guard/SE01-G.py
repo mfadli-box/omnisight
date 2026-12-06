@@ -71,6 +71,21 @@ class PamVault(cm02_support.CM02Case):
         self.assertNotIn(password, str(entries))
         self.assertNotIn(private_key, str(entries))
         self.assertEqual(request(route + '?company_id=' + str(self.other_company), token)[0], 403)
+        rdp_id = next(entry["credential_id"] for entry in entries if entry["protocol"] == "RDP")
+        self.assertEqual(request(f"{route}/{rdp_id}/rdp", token, method="POST")[0], 403)
+        ssh_id = next(entry["credential_id"] for entry in entries if entry["protocol"] == "SSH")
+        session, = self.db.execute(
+            """INSERT INTO trx_pam_session(credential_id,user_id,client_ip)
+               VALUES (%s,%s,'192.0.2.3') RETURNING session_id""", (ssh_id, self.user)
+        ).fetchone()
+        self.addCleanup(self.db.execute, "DELETE FROM trx_pam_session WHERE session_id=%s", (session,))
+        sessions_route = "/api/v1/se/pam/sessions"
+        status, sessions = request(sessions_route, token)
+        self.assertEqual(status, 200)
+        self.assertEqual([(row["id"], row["active"], row["replay_available"]) for row in sessions],
+                         [(str(session), True, False)])
+        self.assertEqual(request(f"{sessions_route}/{session}/recording", token)[0], 403)
+        self.assertEqual(request(f"{sessions_route}?company_id={self.other_company}", token)[0], 403)
         with self.db.cursor() as cur:
             cur.execute('SELECT credential_id,password_enc,private_key_enc FROM dat_pam_credential WHERE company_id=%s', (self.company,))
             rows = cur.fetchall()

@@ -1,7 +1,7 @@
 use crate::{
     application::stacks::Deploy,
     domain::container::docker_engine::{valid_name, Error},
-    infrastructure::docker::Stack,
+    infrastructure::docker::{local_engine, Stack},
     middleware::rbac::{authorize, Action, RbacState, TenantContext},
 };
 use axum::{
@@ -13,6 +13,7 @@ use axum::{
     Extension, Json, Router,
 };
 use ring::digest::{Context, SHA256};
+use serde::Serialize;
 use serde_json::{json, Value};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -33,6 +34,7 @@ pub fn router(pool: PgPool, secret: &str) -> Result<Router, &'static str> {
     let policy = |action| RbacState::new(pool.clone(), secret, "CT01", action);
     let read = Router::new()
         .route("/api/v1/ct/stacks/{name}", get(status))
+        .route("/api/v1/ct/hosts", get(hosts))
         .route_layer(middleware::from_fn_with_state(
             policy(Action::Read)?,
             authorize,
@@ -81,15 +83,24 @@ async fn deploy(
     Extension(t): Extension<TenantContext>,
     Path(name): Path<String>,
     Json(input): Json<Deploy>,
-) -> Result<StatusCode, Error> {
+) -> Result<StatusCode, Response> {
     if !valid_name(&name) {
-        return Err(Error::Invalid);
+        return Err(Error::Invalid.into_response());
     }
-    let (spec, env) = input.prepare(t.company_id, &name)?;
-    let stack = stack(t.company_id, &name)?;
-    let _lock = lock(&db, t.company_id, &name).await?;
+    let content = input.content(&name).map_err(IntoResponse::into_response)?;
+    let (spec, env) = input
+        .prepare(t.company_id, &name, content)
+        .map_err(IntoResponse::into_response)?;
+    let stack = stack(t.company_id, &name).map_err(IntoResponse::into_response)?;
+    let mut tx = lock(&db, t.company_id, &name)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    let target = local_target(&mut tx, t.company_id, input.host_id).await?;
+    if target && !daemon_online().await {
+        return Err(StatusCode::PRECONDITION_FAILED.into_response());
+    }
     let mut hash = Context::new(&SHA256);
-    hash.update(input.compose_yaml.as_bytes());
+    hash.update(content.as_bytes());
     hash.update(&[0]);
     hash.update(
         input
@@ -99,8 +110,104 @@ async fn deploy(
             .as_bytes(),
     );
     let digest = data_encoding::HEXLOWER.encode(hash.finish().as_ref());
-    stack.deploy(spec, env, &digest).await?;
+    stack
+        .deploy(spec, env, &digest)
+        .await
+        .map_err(IntoResponse::into_response)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize)]
+struct Host {
+    host_id: Uuid,
+    host_name: String,
+    host_ip: Option<String>,
+    status: &'static str,
+    can_deploy: bool,
+}
+
+const LOCAL_TARGET: &str = "SELECT host_id FROM dat_docker_host
+    WHERE company_id=$1 AND is_active AND docker_socket_path='/var/run/docker.sock'
+    ORDER BY created_at,host_id LIMIT 1";
+
+async fn daemon_online() -> bool {
+    match local_engine() {
+        Ok(engine) => matches!(
+            tokio::time::timeout(std::time::Duration::from_secs(2), engine.ping()).await,
+            Ok(Ok(_))
+        ),
+        Err(_) => false,
+    }
+}
+
+async fn hosts(
+    State(db): State<PgPool>,
+    Extension(t): Extension<TenantContext>,
+) -> Result<Json<Vec<Host>>, Error> {
+    let query = format!(
+        "WITH target AS ({LOCAL_TARGET})
+        SELECT h.host_id,h.host_name,host(h.host_ip),upper(h.status)='ONLINE',
+               EXISTS (SELECT FROM target WHERE target.host_id=h.host_id)
+        FROM dat_docker_host h WHERE h.company_id=$1 AND h.is_active
+        ORDER BY h.host_name,h.host_id"
+    );
+    let rows: Vec<(Uuid, String, Option<String>, bool, bool)> = sqlx::query_as(&query)
+        .bind(t.company_id)
+        .fetch_all(&db)
+        .await
+        .map_err(|_| Error::Unavailable)?;
+    let local_online = if rows.iter().any(|row| row.3 && row.4) {
+        daemon_online().await
+    } else {
+        false
+    };
+    Ok(Json(
+        rows.into_iter()
+            .map(|(host_id, host_name, host_ip, online, local)| Host {
+                host_id,
+                host_name,
+                host_ip,
+                status: if online && (!local || local_online) {
+                    "ONLINE"
+                } else {
+                    "OFFLINE"
+                },
+                can_deploy: local && online && local_online,
+            })
+            .collect(),
+    ))
+}
+
+// Cocokkan pilihan UI dengan socket yang benar-benar dipakai Stack::connect.
+async fn local_target(
+    tx: &mut Transaction<'_, Postgres>,
+    company: Uuid,
+    requested: Option<Uuid>,
+) -> Result<bool, Response> {
+    let query = format!(
+        "SELECT host_id, upper(status)='ONLINE' FROM dat_docker_host
+        WHERE host_id=({LOCAL_TARGET}) FOR SHARE"
+    );
+    let target: Option<(Uuid, bool)> = sqlx::query_as(&query)
+        .bind(company)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| Error::Unavailable.into_response())?;
+    let Some((id, online)) = target else {
+        // Pertahankan kontrak klien lama yang menggunakan socket lokal tanpa registri host.
+        return if requested.is_some() {
+            Err(Error::Missing.into_response())
+        } else {
+            Ok(false)
+        };
+    };
+    if requested.is_some_and(|requested| requested != id) {
+        return Err(Error::Missing.into_response());
+    }
+    if !online {
+        return Err(StatusCode::PRECONDITION_FAILED.into_response());
+    }
+    Ok(true)
 }
 
 async fn lifecycle(

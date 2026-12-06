@@ -43,8 +43,9 @@ func TestIdentityEncryption(t *testing.T) {
 }
 
 func TestRegisterAgent(t *testing.T) {
+	t.Setenv("OMNISIGHT_ENROLLMENT_TOKEN", strings.Repeat("a", 64))
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/agent/register" {
+		if r.Header.Get("Authorization") != "Bearer "+strings.Repeat("a", 64) || r.Method != http.MethodPost || r.URL.Path != "/api/v1/agent/register" {
 			t.Error("unexpected request")
 		}
 		var fp hostFingerprint

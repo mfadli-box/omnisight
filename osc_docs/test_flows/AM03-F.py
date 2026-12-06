@@ -58,7 +58,7 @@ ROLLBACK;
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_auto_ticket_on_offline(self):
-        self.skipTest('Endpoint ingest status dan pemicu auto-ticket AM03 belum tersedia; uji end-to-end belum dapat dijalankan')
+        self.skipTest('Kasus auto-ticket dijalankan oleh phase3_docker.py dengan fixture Agent dan PostgreSQL sementara')
 
 
 if __name__ == '__main__':

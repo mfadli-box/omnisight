@@ -1,4 +1,4 @@
-import { subnetOptions, subnetSchema, allocationsSchema } from "@/validations/ipam.schema";
+import { subnetOptions, subnetSchema, allocationsSchema, observationsSchema } from "@/validations/ipam.schema";
 import type { Scope } from "@/validations/shell.schema";
 import { tenantFetch } from "./tenant";
 
@@ -13,7 +13,7 @@ export async function listSubnets(scope: Scope, signal: AbortSignal) {
   return subnetOptions.parse(await request(scope, "", { signal }));
 }
 export async function readSubnet(scope: Scope, id: string, signal: AbortSignal) {
-  return subnetSchema.extend({ allocations: allocationsSchema }).parse(await request(scope, "/" + id, { signal }));
+  return subnetSchema.extend({ allocations: allocationsSchema, observations: observationsSchema }).parse(await request(scope, "/" + id, { signal }));
 }
 export async function changeAllocation(scope: Scope, id: string, ip: string, status: "ALLOCATED" | "RESERVED" | "FREE") {
   const release = status === "FREE";

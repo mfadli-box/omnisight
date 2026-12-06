@@ -28,9 +28,10 @@ type Props = {
   value: Option | null;
   onChange: (option: Option | null) => void;
   disabled?: boolean;
+  portal?: HTMLElement;
 };
 
-export function SearchableCombobox({ label, options, value, onChange, disabled }: Props) {
+export function SearchableCombobox({ label, options, value, onChange, disabled, portal }: Props) {
   const id = useId();
   return <Combobox.Root items={options} value={value} onValueChange={onChange}
     filter={matchesName} isItemEqualToValue={(item, selected) => item.id === selected.id}
@@ -42,7 +43,7 @@ export function SearchableCombobox({ label, options, value, onChange, disabled }
         <ChevronDown size={18} />
       </Combobox.Trigger>
     </div>
-    <Combobox.Portal>
+    <Combobox.Portal container={portal}>
       <Combobox.Positioner sideOffset={4} className="z-10 w-[var(--anchor-width)]">
         <Combobox.Popup className="max-h-56 overflow-auto rounded-md border bg-white shadow-lg">
           <Combobox.Empty className="px-3 py-2 empty:hidden">Tidak ada hasil.</Combobox.Empty>

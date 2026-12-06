@@ -36,9 +36,10 @@ def qa_database():
         (init / "00_bootstrap.sh", "/docker-entrypoint-initdb.d/00_bootstrap.sh"),
         (init / "P1-FIX.sql", "/opt/omnisight/init/P1-FIX.sql"),
         (init / "P2-FIX.sql", "/opt/omnisight/init/P2-FIX.sql"),
-        (ROOT / "osc_base/migrations/20261204_dat_area_rls.sql", "/opt/omnisight/init/20261204_dat_area_rls.sql"),
         *[(init / filename, f"/opt/omnisight/init/{filename}")
-          for filename in ("01_dat.sql", "02_tsx.sql", "03_log.sql")],
+          for filename in ("01_dat.sql", "02_tsx.sql", "03_log.sql", "P3-FIX.sql")],
+        *[(ROOT / "osc_rest/src/infrastructure" / filename, f"/opt/omnisight/init/{filename}")
+          for filename in ("cm03.sql", "am02.sql", "am03.sql", "np02.sql")],
     ]
     command = ["docker", "run", "--rm", "-d", "--name", container,
                "-p", "127.0.0.1::5432", "--tmpfs", "/var/lib/postgresql",
@@ -54,13 +55,14 @@ def qa_database():
         for _ in range(90):
             try:
                 with psycopg.connect(dsn, connect_timeout=1) as db:
-                    db.execute("SELECT 1 FROM dat_company LIMIT 0")
+                    db.execute("SELECT 1 FROM trx_store_equipment_health LIMIT 0")
                 break
             except psycopg.Error:
                 time.sleep(1)
         else:
             raise RuntimeError("PostgreSQL sementara belum siap.")
         env = dict(os.environ, CM01_TEST_DATABASE_URL=dsn, CM01_DISPOSABLE_DATABASE="yes",
+                   CM01_TEST_DATABASE_CONTAINER=container,
                    CM01_TEST_API_DATABASE_URL=f"postgresql://omnisight_app:{app_password}@{endpoint}/postgres",
                    PAM_ENCRYPTION_KEY=base64.b64encode(secrets.token_bytes(32)).decode())
         yield env

@@ -17,3 +17,10 @@ Monaco Editor dan parser YAML dimuat dari aplikasi. Kesalahan sintaks ditandai p
 - `passed` — `npm run build` untuk build produksi dan pemeriksaan tipe.
 - `passed` — Chromium pada viewport 390 × 844 dengan API simulasi di belakang BFF. Uji mencakup stack kosong, kunci YAML duplikat, Deploy yang diblokir, koreksi YAML, payload deploy, empat status, Restart, Stop, dan pembacaan ulang dalam cakupan perusahaan.
 - `not run` — Operasi terhadap Docker Engine nyata.
+
+## Revisi pemilih Target Host
+
+- Operator dengan izin EXECUTE memilih host aktif dari perusahaan sebelum menjalankan **Deploy Stack**. Daftar menunjukkan nama, IP yang terdaftar, dan status. Host offline menampilkan peringatan dan memblokir deploy.
+- BFF mengirim `host_id`, `stack_name`, dan `compose_content`. Backend mencocokkan host dengan Docker Engine lokal dan memverifikasi status saat menerima permintaan.
+- `passed` — Build Next.js, pemeriksaan tipe, dan Chromium pada lebar 320, 390, dan 1440 piksel dengan backend simulasi. Pemeriksaan mencakup YAML invalid, host belum dipilih, host offline, payload yang diteruskan, empat status container, Restart, serta Stop.
+- `passed` — Kontrak payload baru dan penolakan host offline pada Docker Engine nyata menggunakan stack pengujian sementara.

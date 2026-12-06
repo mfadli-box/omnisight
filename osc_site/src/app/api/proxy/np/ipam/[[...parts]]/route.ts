@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { trustedOrigin } from "@/services/origin";
-import { allocationsSchema, claimSchema, subnetSchema } from "@/validations/ipam.schema";
+import { allocationsSchema, claimSchema, observationsSchema, subnetOptions, subnetSchema } from "@/validations/ipam.schema";
 import { scopeSchema } from "@/validations/shell.schema";
 
 function reply(status: number, body: unknown = {}) {
@@ -22,34 +22,27 @@ async function handle(request: NextRequest, context: { params: Promise<{ parts?:
   const query = new URLSearchParams({ company_id: scope.data.company_id, area_id: scope.data.area_id });
   const headers = new Headers({ Authorization: "Bearer " + token });
   async function upstream(path: string, init?: RequestInit) {
-    const url = new URL("/api/v1/np/ipam/subnets/" + path, process.env.INTERNAL_API_URL);
+    const url = new URL("/api/v1/np/ipam/subnets" + (path ? "/" + path : ""), process.env.INTERNAL_API_URL);
     url.search = query.toString();
     return fetch(url, { headers, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000), ...init });
   }
 
   try {
     if (list) {
-      const ids = z.array(z.guid()).parse((process.env.IPAM_SUBNET_IDS || "").split(",").map(s => s.trim()).filter(Boolean));
-      const options = [];
-      for (const candidate of new Set(ids)) {
-        const res = await upstream(candidate + "/available");
-        if (res.status === 404) continue;
-        if (!res.ok) return reply(res.status);
-        const data = await res.json();
-        if (z.cidrv4().safeParse(data.cidr_prefix).success && data.cidr_prefix.endsWith("/24")) {
-          options.push({ id: candidate, label: subnetSchema.parse(data).cidr_prefix });
-        }
-      }
-      return reply(200, options);
+      const res = await upstream("");
+      if (!res.ok) return reply(res.status);
+      const rows = z.array(z.object({ id: z.guid(), label: z.string(), sublabel: z.string() })).parse(await res.json());
+      const options = rows.filter(row => subnetSchema.shape.cidr_prefix.safeParse(row.sublabel).success);
+      return reply(200, subnetOptions.parse(options));
     }
     if (method === "GET") {
-      const [meta, rows] = await Promise.all([upstream(id + "/available"), upstream(id + "/allocations")]);
-      if (!meta.ok || !rows.ok) return reply(!meta.ok ? meta.status : rows.status);
+      const [meta, rows, events] = await Promise.all([upstream(id + "/available"), upstream(id + "/allocations"), upstream(id + "/observations")]);
+      if (!meta.ok || !rows.ok || !events.ok) return reply(!meta.ok ? meta.status : !rows.ok ? rows.status : events.status);
       const subnet = subnetSchema.parse(await meta.json());
       const allocations = allocationsSchema.parse(await rows.json());
       const prefix = subnet.cidr_prefix.slice(0, -4);
       if (allocations.some(row => !row.ip_address.startsWith(prefix))) return reply(502);
-      return reply(200, { ...subnet, allocations });
+      return reply(200, { ...subnet, allocations, observations: observationsSchema.parse(await events.json()) });
     }
     if (!trustedOrigin(request)) return reply(403);
     if (!request.headers.get("content-type")?.startsWith("application/json")) return reply(415);
