@@ -1,0 +1,15 @@
+"use client";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { SearchableCombobox, Option } from "@/components/ui/searchable-combobox";
+import { loginSchema } from "@/validations/login.schema";
+import { useCompany } from "@/stores/company";
+export function LoginForm({ companies }: { companies: Option[] }) {
+ const [companyId,setCompanyId]=useState(""); const [username,setUsername]=useState(""); const [password,setPassword]=useState(""); const [recoveryPassword,setRecoveryPassword]=useState(""); const [code,setCode]=useState(""); const [mode,setMode]=useState<"login"|"recovery"|"mfa">("login"); const [error,setError]=useState(""); const [busy,setBusy]=useState(false); const router=useRouter(); const setCompany=useCompany(s=>s.setCompany);
+ async function submit(e: React.FormEvent) { e.preventDefault(); setError("");
+  if(mode!=="mfa" && !loginSchema.safeParse({companyId,username,password,recoveryPassword}).success){setError("Pilih perusahaan dan isi nama pengguna serta kata sandi.");return;}
+  setBusy(true);
+  try { const res=await fetch(`/api/proxy/auth/${mode==="mfa"?"mfa":"login"}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(mode==="mfa"?{code}:{companyId,username,password,recoveryPassword})}); const data=await res.json(); if(!res.ok) {setError("Autentikasi gagal. Periksa kembali data Anda.");return;} if(data.status==="recovery_required"){setMode("recovery");return;} if(data.status==="mfa_required"){setMode("mfa");return;} if(data.status==="authenticated"){setCompany(companyId);router.push("/");router.refresh();return;} setError("Respons autentikasi tidak dikenali."); } catch {setError("Layanan tidak dapat dihubungi.");} finally {setBusy(false);}
+ }
+ return <div className="login-card"><div className="eyebrow">SELAMAT DATANG</div><h2>Masuk ke OmniSight</h2><p>Gunakan akun perusahaan Anda untuk melanjutkan.</p>{!companies.length && <div className="notice">Daftar perusahaan belum dikonfigurasi.</div>}{mode==="recovery" && <div className="notice">HRIS tidak tersedia. Masukkan kata sandi pemulihan Anda.</div>}{error && <div className="error" role="alert">{error}</div>}<form onSubmit={submit}>{mode!=="mfa"?<><SearchableCombobox label="Perusahaan" options={companies} value={companyId} onChange={setCompanyId}/><label>Nama pengguna<input autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)}/></label><label>Kata sandi<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>{mode==="recovery"&&<label>Kata sandi pemulihan<input type="password" autoComplete="off" value={recoveryPassword} onChange={e=>setRecoveryPassword(e.target.value)}/></label>}</>:<label>Kode autentikasi<input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={e=>setCode(e.target.value)} required pattern="[0-9]{6}"/></label>}<button disabled={busy||!companies.length}>{busy?"Memproses…":"Lanjutkan"} <span>→</span></button></form><div className="login-foot">Akses aman untuk tim operasional</div></div>;
+}
