@@ -1,0 +1,2 @@
+# Tambahkan ke crontab pengguna yang menjalankan proyek Docker Compose.
+*/5 * * * * cd /home/usr/omnisight && /bin/bash osc_base/scripts/run_aggregation.sh
