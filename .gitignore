@@ -1,0 +1,107 @@
+# =============================================================================
+# OmniSight GitIgnore Configuration
+# Root .gitignore for OmniSight Multi-Stack Repository
+# Stack: Rust (osc_rest), Next.js (osc_site), Go (osc_auto), Python (osc_docs), PostgreSQL/Docker
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Environment & Secrets (CRITICAL SECURITY RISK - NEVER COMMIT)
+# -----------------------------------------------------------------------------
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+secrets/*.txt
+!secrets/.gitkeep
+*.pem
+*.key
+*.crt
+*.pfx
+
+# -----------------------------------------------------------------------------
+# Operating System & IDE Files
+# -----------------------------------------------------------------------------
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+.vscode/
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+
+# -----------------------------------------------------------------------------
+# Rust Backend (osc_rest)
+# -----------------------------------------------------------------------------
+osc_rest/target/
+osc_rest/**/target/
+**/*.rs.bk
+
+# -----------------------------------------------------------------------------
+# Next.js Frontend (osc_site)
+# -----------------------------------------------------------------------------
+osc_site/node_modules/
+osc_site/.next/
+osc_site/out/
+osc_site/build/
+osc_site/dist/
+osc_site/.vercel/
+osc_site/*.log
+osc_site/npm-debug.log*
+osc_site/yarn-debug.log*
+osc_site/yarn-error.log*
+osc_site/pnpm-debug.log*
+osc_site/.pnpm-debug.log*
+
+# -----------------------------------------------------------------------------
+# Golang Agent (osc_auto)
+# -----------------------------------------------------------------------------
+osc_auto/bin/
+osc_auto/*.exe
+osc_auto/*.exe~
+osc_auto/*.dll
+osc_auto/*.so
+osc_auto/*.dylib
+osc_auto/*.test
+osc_auto/*.out
+
+# -----------------------------------------------------------------------------
+# Python Testing & QA (osc_docs/test_flows & osc_docs/test_guard)
+# -----------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+ENV/
+env/
+
+# -----------------------------------------------------------------------------
+# Docker & Local Data Persistence
+# -----------------------------------------------------------------------------
+pgdata/
+rustfs_data/
+*.sqlite
+*.db
+
+# -----------------------------------------------------------------------------
+# Project Notes & Scratch / Temporary Files
+# -----------------------------------------------------------------------------
+scratch/
+tmp/
+*.tmp
+
+# Preserve .gitkeep files in empty directories
+!.gitkeep
