@@ -1,0 +1,34 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Activity, Boxes, ChevronLeft, ChevronRight, Database, KeyRound, LayoutDashboard, LockKeyhole, Network, Shield, Ticket, Users, Waypoints } from "lucide-react";
+
+const modules = [
+  { name: "User & RBAC", icon: Users },
+  { name: "Gateway", icon: Waypoints },
+  { name: "Container", icon: Boxes },
+  { name: "Monitoring", icon: Activity },
+  { name: "Network", icon: Network },
+  { name: "CMDB", icon: Database },
+  { name: "Ticketing", icon: Ticket },
+  { name: "Security", icon: Shield },
+  { name: "PAM", icon: KeyRound },
+];
+
+type Props = { collapsed?: boolean; onToggle?: () => void; onNavigate?: () => void };
+
+export function AppSidebar({ collapsed = false, onToggle, onNavigate }: Props) {
+  const pathname = usePathname();
+  return <aside className={`sidebar ${collapsed ? "sidebar-collapsed" : ""}`}>
+    <div className="sidebar-brand-row"><Link href="/dashboard" className="side-brand" onClick={onNavigate} aria-label="OmniSight dashboard"><span>◈</span>{!collapsed && "OmniSight"}</Link>
+      {onToggle && <button className="sidebar-toggle" onClick={onToggle} aria-label={collapsed ? "Perluas sidebar" : "Ciutkan sidebar"} aria-expanded={!collapsed}>{collapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}</button>}
+    </div>
+    <nav aria-label="Navigasi utama" className="sidebar-nav">
+      <Link href="/dashboard" onClick={onNavigate} className={`sidebar-link ${pathname === "/dashboard" ? "active" : ""}`} title={collapsed ? "Overview" : undefined} aria-current={pathname === "/dashboard" ? "page" : undefined}><LayoutDashboard size={18} />{!collapsed && <span>Overview</span>}</Link>
+      {!collapsed && <div className="side-caption">MODUL</div>}
+      {modules.map(({ name, icon: Icon }) => <div key={name} className="sidebar-link sidebar-unavailable" aria-disabled="true" title={`${name} belum tersedia`}><Icon size={18} />{!collapsed && <span>{name}</span>}</div>)}
+    </nav>
+    {!collapsed && <div className="side-bottom"><LockKeyhole size={16} /><span>OmniSight<small>Operations workspace</small></span></div>}
+  </aside>;
+}

@@ -1,4 +1,5 @@
-export type Company = { id: string; name: string };
+import type { Company } from "@/types/company";
+export type { Company } from "@/types/company";
 
 export function companies(): Company[] {
   try {

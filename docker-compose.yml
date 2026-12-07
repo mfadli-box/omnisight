@@ -91,7 +91,9 @@ services:
         condition: service_healthy
     environment:
       REST_API_URL: http://osc_rest:8080
+      BFF_SESSION_SECRET_FILE: /run/secrets/bff_session_secret
       OMNISIGHT_COMPANIES: "${OMNISIGHT_COMPANIES:-[]}"
+    secrets: [bff_session_secret]
     read_only: true
     tmpfs: [/tmp:size=32m]
     mem_limit: 384m
@@ -155,3 +157,5 @@ secrets:
     file: ${OMNISIGHT_SECRETS_DIR:-./secrets}/telemetry_cert.pem
   telemetry_tls_key:
     file: ${OMNISIGHT_SECRETS_DIR:-./secrets}/telemetry_tls_key.pem
+  bff_session_secret:
+    file: ${OMNISIGHT_SECRETS_DIR:-./secrets}/bff_session_secret.txt

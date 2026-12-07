@@ -8,6 +8,8 @@
 !package-lock.json
 !tsconfig.json
 !next.config.mjs
+!tailwind.config.ts
+!postcss.config.mjs
 !src/
 !src/**
 !cmd/

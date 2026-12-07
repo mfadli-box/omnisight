@@ -1,0 +1,48 @@
+import { NextRequest, NextResponse } from "next/server";
+import { baseUrl, error, refreshSession, sameOrigin } from "@/lib/bff";
+import { clearSession, readSession, tokenExpiry, writeSession } from "@/lib/session";
+
+function sanitize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sanitize);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([key]) => !/token|password|secret|authorization/i.test(key)).map(([key, item]) => [key, sanitize(item)]));
+  return value;
+}
+
+async function proxy(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
+  if (!["GET", "HEAD"].includes(request.method) && !sameOrigin(request)) return error("forbidden", 403);
+  const { path } = await params;
+  if (!path.length || path.some((part) => !/^[a-zA-Z0-9_-]+$/.test(part)) || path[0].toLowerCase() === "auth") return error("not_found", 404);
+  const requestedCompany = request.headers.get("x-company-id");
+  let session = await readSession();
+  if (!session?.accessToken || !session.refreshToken) return error("authentication_failed", 401);
+  if (requestedCompany && requestedCompany !== session.companyId) return error("company_access_denied", 403);
+  if (tokenExpiry(session.accessToken) <= Date.now() / 1000 + 60) {
+    const result = await refreshSession(session);
+    if (!result.session) {
+      if (result.status === 401 || result.status === 403) await clearSession();
+      return error("authentication_failed", result.status);
+    }
+    session = result.session;
+    await writeSession(session);
+  }
+  try {
+    const url = new URL(`${baseUrl()}/api/v1/${path.map(encodeURIComponent).join("/")}`);
+    url.search = request.nextUrl.search;
+    const headers = new Headers({ Authorization: `Bearer ${session.accessToken}`, "X-Company-ID": session.companyId });
+    const contentType = request.headers.get("content-type");
+    if (contentType) headers.set("Content-Type", contentType);
+    const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer();
+    if (body && body.byteLength > 1024 * 1024) return error("body_too_large", 413);
+    const upstream = await fetch(url, { method: request.method, headers, body, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000) });
+    if (upstream.status === 401 || upstream.status === 403) return error(upstream.status === 401 ? "authentication_failed" : "company_access_denied", upstream.status);
+    if (upstream.status === 204 || request.method === "HEAD") return new NextResponse(null, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
+    if (!upstream.headers.get("content-type")?.toLowerCase().includes("application/json")) return error("invalid_response", 502);
+    return NextResponse.json(sanitize(await upstream.json()), { status: upstream.status, headers: { "Cache-Control": "no-store" } });
+  } catch { return error("service_unavailable", 503); }
+}
+export const GET = proxy;
+export const HEAD = proxy;
+export const POST = proxy;
+export const PUT = proxy;
+export const PATCH = proxy;
+export const DELETE = proxy;
