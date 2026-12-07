@@ -8,10 +8,11 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/shirou/gopsutil/v4/cpu"
-	"github.com/shirou/gopsutil/v4/disk"
-	"github.com/shirou/gopsutil/v4/mem"
-	"github.com/shirou/gopsutil/v4/process"
+	"github.com/shirou/gopsutil/v3/cpu"
+	"github.com/shirou/gopsutil/v3/disk"
+	"github.com/shirou/gopsutil/v3/mem"
+	netio "github.com/shirou/gopsutil/v3/net"
+	"github.com/shirou/gopsutil/v3/process"
 )
 
 type Metrics struct {
@@ -21,6 +22,8 @@ type Metrics struct {
 	CollectedAt time.Time     `json:"collected_at"`
 	CPUPercent  float64       `json:"cpu_percent"`
 	MemoryTotal uint64        `json:"memory_total_bytes"`
+	MemoryFree  uint64        `json:"memory_free_bytes"`
+	Partitions  []Partition   `json:"partitions"`
 	MemoryUsed  uint64        `json:"memory_used_bytes"`
 	DiskTotal   uint64        `json:"disk_total_bytes"`
 	DiskUsed    uint64        `json:"disk_used_bytes"`
@@ -29,9 +32,11 @@ type Metrics struct {
 }
 
 type Interface struct {
-	Name     string `json:"name"`
-	Up       bool   `json:"up"`
-	Loopback bool   `json:"loopback"`
+	Name          string `json:"name"`
+	Up            bool   `json:"up"`
+	Loopback      bool   `json:"loopback"`
+	BytesSent     uint64 `json:"bytes_sent"`
+	BytesReceived uint64 `json:"bytes_received"`
 }
 
 type ProcessStatus struct {
@@ -64,9 +69,21 @@ func Collect(ctx context.Context, agentID, diskPath string) (Metrics, error) {
 	if err != nil {
 		return Metrics{}, fmt.Errorf("interfaces: %w", err)
 	}
+	counters, err := netio.IOCountersWithContext(ctx, true)
+	if err != nil {
+		return Metrics{}, fmt.Errorf("network counters: %w", err)
+	}
+	counterByName := make(map[string]netio.IOCountersStat, len(counters))
+	for _, counter := range counters {
+		counterByName[counter.Name] = counter
+	}
 	items := make([]Interface, 0, len(interfaces))
 	for _, item := range interfaces {
-		items = append(items, Interface{Name: item.Name, Up: item.Flags&net.FlagUp != 0, Loopback: item.Flags&net.FlagLoopback != 0})
+		items = append(items, Interface{Name: item.Name, Up: item.Flags&net.FlagUp != 0, Loopback: item.Flags&net.FlagLoopback != 0, BytesSent: counterByName[item.Name].BytesSent, BytesReceived: counterByName[item.Name].BytesRecv})
+	}
+	partitions, err := collectPartitions(ctx, diskPath, storage)
+	if err != nil {
+		return Metrics{}, err
 	}
 	pids, err := process.PidsWithContext(ctx)
 	if err != nil {
@@ -98,5 +115,5 @@ func Collect(ctx context.Context, agentID, diskPath string) (Metrics, error) {
 			status.Other++
 		}
 	}
-	return Metrics{AgentID: agentID, Hostname: host, OS: runtime.GOOS, CollectedAt: time.Now().UTC(), CPUPercent: cpuValues[0], MemoryTotal: memory.Total, MemoryUsed: memory.Used, DiskTotal: storage.Total, DiskUsed: storage.Used, Interfaces: items, Processes: status}, nil
+	return Metrics{AgentID: agentID, Hostname: host, OS: runtime.GOOS, CollectedAt: time.Now().UTC(), CPUPercent: cpuValues[0], MemoryTotal: memory.Total, MemoryUsed: memory.Used, MemoryFree: memory.Free, Partitions: partitions, DiskTotal: storage.Total, DiskUsed: storage.Used, Interfaces: items, Processes: status}, nil
 }

@@ -3,6 +3,8 @@ package transport
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
@@ -63,17 +65,26 @@ func (c *Client) Send(ctx context.Context, body []byte) error {
 }
 
 func (c *Client) sendOnce(ctx context.Context, body []byte) (bool, error) {
-	nonce, err := security.Nonce()
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+	uuidNonce, err := security.UUIDNonce()
 	if err != nil {
 		return false, err
 	}
-	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+	digest := sha256.Sum256([]byte(uuidNonce))
+	nonce := hex.EncodeToString(digest[:])
+	signature, err := security.GenerateSignature([]byte(c.AgentID), []byte(timestamp), []byte(uuidNonce), body, string(c.Key))
+	if err != nil {
+		return false, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Endpoint.String(), bytes.NewReader(body))
 	if err != nil {
 		return false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Agent-ID", c.AgentID)
+	req.Header.Set("X-Timestamp", timestamp)
+	req.Header.Set("X-Nonce", uuidNonce)
+	req.Header.Set("X-Signature", signature)
 	req.Header.Set("X-Agent-Nonce", nonce)
 	req.Header.Set("X-Agent-Timestamp", timestamp)
 	req.Header.Set("Authorization", "HMAC-SHA256 "+security.Signature(c.Key, c.AgentID, req.Method, req.URL.RequestURI(), timestamp, nonce, body))

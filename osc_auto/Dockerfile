@@ -4,6 +4,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
+COPY packaging ./packaging
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /omnisight-agent ./cmd/omnisight-agent
 
 FROM alpine:3.23 AS certificates

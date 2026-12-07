@@ -14,6 +14,8 @@
 !cmd/**
 !internal/
 !internal/**
+!packaging/
+!packaging/**
 !migrations/
 !migrations/*.sql
 !900-runtime-role.sh

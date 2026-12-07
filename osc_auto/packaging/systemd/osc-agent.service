@@ -1,0 +1,24 @@
+[Unit]
+Description=OmniSight telemetry agent
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=osc-agent
+DynamicUser=yes
+EnvironmentFile=/etc/omnisight/agent.env
+LoadCredential=hmac_key:/etc/omnisight/hmac_key
+Environment=AGENT_HMAC_KEY_FILE=/run/credentials/osc-agent.service/hmac_key
+ExecStart=/usr/local/bin/osc-agent
+Restart=always
+RestartSec=5s
+TimeoutStopSec=5s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

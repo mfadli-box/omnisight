@@ -1,0 +1,118 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"go.uber.org/zap"
+
+	"omnisight/osc_auto/internal/collector"
+	"omnisight/osc_auto/internal/config"
+	"omnisight/osc_auto/internal/service"
+	"omnisight/osc_auto/internal/transport"
+)
+
+func Main() {
+	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
+		sample, err := os.Stat(os.Getenv("AGENT_HEALTH_FILE"))
+		if err != nil || time.Since(sample.ModTime()) > 150*time.Second {
+			os.Exit(1)
+		}
+		return
+	}
+	adapter := service.New()
+	if len(os.Args) > 1 {
+		if len(os.Args) != 2 {
+			fmt.Fprintln(os.Stderr, "usage: agent [--install|--uninstall|--start|--stop|--status]")
+			os.Exit(2)
+		}
+		action := os.Args[1]
+		if action != "--install" && action != "--uninstall" && action != "--start" && action != "--stop" && action != "--status" {
+			fmt.Fprintln(os.Stderr, "unknown service action")
+			os.Exit(2)
+		}
+		if err := adapter.Control(action[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "service operation failed:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if err := adapter.Run(run); err != nil {
+		fmt.Fprintln(os.Stderr, "agent startup failed:", err)
+		os.Exit(1)
+	}
+}
+
+func Run(ctx context.Context) error { return run(ctx, func() {}) }
+
+func run(ctx context.Context, ready func()) error {
+	logger, err := zap.NewProduction()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = logger.Sync() }()
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		for i := range cfg.HMACKey {
+			cfg.HMACKey[i] = 0
+		}
+	}()
+	client, err := transport.New(cfg.BackendURL, cfg.AgentID, cfg.HMACKey)
+	if err != nil {
+		return err
+	}
+	defer client.HTTP.CloseIdleConnections()
+	wroteHealth := false
+	defer func() {
+		if wroteHealth {
+			_ = os.Remove(cfg.HealthFile)
+		}
+	}()
+	ready()
+	ticker := time.NewTicker(cfg.Interval)
+	defer ticker.Stop()
+	for {
+		if ctx.Err() != nil {
+			return nil
+		}
+		cycle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+		stopDrain := context.AfterFunc(ctx, func() {
+			timer := time.NewTimer(4 * time.Second)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+				cancel()
+			case <-cycle.Done():
+			}
+		})
+		metrics, cycleErr := collector.Collect(cycle, cfg.AgentID, cfg.DiskPath)
+		if cycleErr == nil {
+			logger.Info("system metrics collected", zap.Any("metrics", metrics))
+			if ctx.Err() == nil {
+				cycleErr = client.SendTelemetry(cycle, metrics)
+				if cycleErr == nil && cfg.HealthFile != "" {
+					cycleErr = os.WriteFile(cfg.HealthFile, nil, 0600)
+					if cycleErr == nil {
+						wroteHealth = true
+					}
+				}
+			}
+		}
+		cancel()
+		stopDrain()
+		if cycleErr != nil && !errors.Is(cycleErr, context.Canceled) && ctx.Err() == nil {
+			logger.Error("telemetry cycle failed", zap.Error(cycleErr))
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+		}
+	}
+}
