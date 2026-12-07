@@ -1,6 +1,6 @@
 # OmniSight — Unified DevSecOps & Enterprise Infrastructure Web System
 
-**OmniSight** adalah platform manajemen infrastruktur DevSecOps dan operasional enterprise terpadu yang dibangun dengan arsitektur modern, aman, dan scalable. Platform ini merekayasa ulang (*reengineering*) 14 sistem referensi populer ke dalam satu ekosistem terintegrasi.
+**OmniSight** adalah platform manajemen infrastruktur DevSecOps dan operasional enterprise terpadu yang dibangun dengan arsitektur modern, aman, dan scalable. Platform ini merekayasa ulang (*reengineering*) 15 sistem referensi populer ke dalam satu ekosistem terintegrasi.
 
 Folder ini berisi seluruh dokumentasi teknis, analisis reengineering, pengujian, dan perencanaan proyek:
 - **`planning/`**: Pengelolaan berkas request dan permintaan fitur baru.
@@ -66,7 +66,7 @@ omnisight/
    * **XXE & SSRF Protection**: Parser XML HRIS mengisolasi DTD/External Entities dan memvalidasi URL via *allowlist*.
    * **HMAC Telemetry Guard**: Agen Golang memverifikasi request telemetri dengan tanda tangan HMAC dan perlindungan *anti-replay*.
    * **HttpOnly Session Cookies**: BFF Next.js menyimpan JWT dalam *secure HttpOnly cookies* tanpa mengekspos rahasia ke browser JavaScript bundle.
-4. **Rekayasa Ulang 14 Sistem Referensi**:
+4. **Rekayasa Ulang 15 Sistem Referensi**:
    * *Directus, MCP Gateway, Dockge, Beszel, Arcane, Nginx-UI, Uptime-Kuma, Snipe-IT, GLPI, NetBox, LibreNMS, Wazuh, Zabbix, Ralph, JumpServer*.
 5. **Docker Compose Test Flight & Auditing Kode Produksi**:
    * Pengujian integrasi end-to-end seluruh stack service menggunakan `docker-compose.yml`.

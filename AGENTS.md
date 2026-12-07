@@ -17,7 +17,7 @@ Dokumen ini mendefinisikan struktur peran, tanggung jawab, dan aturan kerja untu
 ### 📄 `ai-docs` — AI Engineer, QA, SecOps & System Analyst
 * **Fokus**: Dokumentasi teknis, rekayasa ulang (*reengineering*), analisis ancaman (*threat modeling*), dan pengujian otomatis.
 * **Tanggung Jawab**:
-  * Memetakan 14 sistem referensi ke dalam hierarki Modul (`dat_module`) dan Sub-Modul (`dat_submodule`).
+  * Memetakan 15 sistem referensi ke dalam hierarki Modul (`dat_module`) dan Sub-Modul (`dat_submodule`).
   * Mengelola direktori `osc_docs/planning/` untuk proposal fitur dan *micro-prompts*.
   * Membangun skrip pengujian fungsionalitas di `osc_docs/test_flows/` dan pengujian celah keamanan di `osc_docs/test_guard/`.
   * Memverifikasi audit kode produksi (*static analysis* & container vulnerability scan).

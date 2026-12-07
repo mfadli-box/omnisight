@@ -13,7 +13,7 @@ Dokumen ini menjelaskan alur kerja operasional, proses pengembangan bertahap (*p
 ```
 
 ### 📋 Fase 1: Perencanaan, Reengineering, & Threat Model (`ai-main`, `ai-docs`)
-1. Analisis 14 sistem referensi dan petakan fungsinya ke dalam modul (`dat_module`) dan sub-modul (`dat_submodule`).
+1. Analisis 15 sistem referensi dan petakan fungsinya ke dalam modul (`dat_module`) dan sub-modul (`dat_submodule`).
 2. Susun dokumen *threat model* OWASP Top 10 (isolasi multi-tenant, XXE/SSRF HRIS, JWT HttpOnly cookie, HMAC agent guard).
 3. Buat kontrak API dasar dan *bounded micro-prompts* untuk setiap peran agen.
 
