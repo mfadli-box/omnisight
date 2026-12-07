@@ -59,7 +59,7 @@ Dokumen ini menjelaskan alur kerja operasional, proses pengembangan bertahap (*p
    * **Multi-Stage Docker Build Audit**: Memastikan image berukuran minimal, menggunakan *non-root user*, dan membersihkan pustaka build/compiler dari container akhir.
    * **Secret Hardening Check**: Verifikasi zero hardcoded credentials/secrets di repositori dan Dockerfile; pengunaan environment variable `.env`.
 3. **Simulasi Test Flight End-to-End**:
-   * Menjalankan seluruh stack service menggunakan `docker compose up --build`.
+   * Menjalankan seluruh stack melalui `./scripts/deploy.sh` dan memeriksa kesehatan dengan `./scripts/healthcheck.sh`. Gunakan host uji terpisah ketika IP produksi pada `blackbox` sedang dipakai. [Panduan Compose produksi](README.md)
    * Pengecekan *readiness & liveness probes* pada seluruh service container.
    * Menjalankan pengujian otomatis `test_flows` dan `test_guard` secara langsung terhadap lingkungan Docker Compose test flight.
 

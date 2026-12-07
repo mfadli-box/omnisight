@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import * as Popover from "@radix-ui/react-popover";
 import { Command } from "cmdk";
 import { Building2, Check, ChevronsUpDown } from "lucide-react";
@@ -10,6 +10,7 @@ import { useCompanyStore } from "@/store/useCompanyStore";
 export function CompanySwitcher() {
   const [open, setOpen] = useState(false);
   const router = useRouter();
+  const pathname = usePathname();
   const companies = useCompanyStore((state) => state.companies);
   const current = useCompanyStore((state) => state.currentCompanyId);
   const setCompanyId = useCompanyStore((state) => state.setCompanyId);
@@ -29,7 +30,9 @@ export function CompanySwitcher() {
             setOpen(false);
             if (company.id !== current) {
               setCompanyId(company.id);
-              router.push(`/login?company=${encodeURIComponent(company.id)}`);
+              const search = new URLSearchParams({ company: company.id });
+              if (pathname === "/telemetry") search.set("next", "/telemetry");
+              router.push(`/login?${search}`);
             }
           }}><span>{company.name}</span>{company.id === current && <Check size={16} aria-label="Dipilih" />}</Command.Item>)}
         </Command.List>

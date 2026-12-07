@@ -1,12 +1,13 @@
 pub mod argon2;
+pub mod hmac;
 pub mod jwt;
 
+use ::hmac::{Hmac, Mac};
 use aes_gcm::{
     aead::{Aead, Payload},
     Aes256Gcm, KeyInit, Nonce,
 };
 use async_trait::async_trait;
-use hmac::{Hmac, Mac};
 use sha1::Sha1;
 use subtle::ConstantTimeEq;
 use uuid::Uuid;

@@ -17,4 +17,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.trx_auth_session TO omnisight_use
 GRANT INSERT ON public.log_activity, public.log_hris_auth TO omnisight_user;
 GRANT SELECT, INSERT, DELETE ON public.trx_telemetry_nonce TO omnisight_user;
 GRANT SELECT, INSERT, UPDATE ON public.trx_telemetry_latest TO omnisight_user;
+GRANT SELECT (agent_id, company_id, status, last_seen_at), UPDATE (status, last_seen_at)
+    ON public.dat_agent TO omnisight_user;
+GRANT INSERT, SELECT (id, company_id, agent_id, received_at, payload)
+    ON public.trx_agent_telemetry TO omnisight_user;
 SQL

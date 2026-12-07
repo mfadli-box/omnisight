@@ -77,11 +77,33 @@ omnisight/
 ## 🚀 Panduan Memulai
 
 1. **Eksekusi Migrasi Basis Data**:
-   Gunakan berkas `osc_base/migrations/0001_initial_schema.sql` pada instance PostgreSQL 16+.
+   Gunakan berkas `osc_base/migrations/001_initial_schema.sql` pada instance PostgreSQL 16+.
 2. **Jalankan Service Backend & Frontend (Development)**:
    * Backend: `cd osc_rest && cargo run`
    * Frontend: `cd osc_site && npm run dev`
-3. **Jalankan Test Flight Docker Compose (Production Check)**:
+3. **Jalankan Docker Compose**. Setiap layanan dibangun dari `Dockerfile` di direktori modulnya. Compose memakai jaringan eksternal `blackbox` dan mempertahankan identitas produksi berikut.
+
+   | Layanan | IP `blackbox` | Dockerfile |
+   | --- | --- | --- |
+   | `osc_base` | `172.99.66.1` | [`osc_base/Dockerfile`](osc_base/Dockerfile) |
+   | `osc_rest` | `172.99.66.2` | [`osc_rest/Dockerfile`](osc_rest/Dockerfile) |
+   | `osc_site` | `172.99.66.3` | [`osc_site/Dockerfile`](osc_site/Dockerfile) |
+   | `osc_auto` | `172.99.66.4` | [`osc_auto/Dockerfile`](osc_auto/Dockerfile) |
+
+   Frontend menerbitkan port `36663` secara bawaan. Database dan REST dapat dijangkau dari `blackbox` dengan IP serta port kontainernya, masing-masing `5432` dan `8080`. Aplikasi mempertahankan volume `omnisight_xbase`.
+
+   Pilihan perusahaan pada `/login` berasal dari `OMNISIGHT_COMPANIES` di `.env`. Gunakan ID dan nama perusahaan dari tabel `dat_company`. Setelah memperbarui daftar, jalankan `docker compose up -d --no-build --no-deps osc_site` untuk memuatnya. Akun awal `superadmin` memerlukan HRIS yang aktif atau kata sandi pemulihan yang ditetapkan operator.
+
    ```bash
-   docker compose up --build
+   ./scripts/deploy.sh
+   ./scripts/healthcheck.sh
+   ```
+
+   Jika volume sudah berisi skema sebelum migrasi 004–007, jalankan upgrade sekali memakai image PostGIS dan arsip backup baru. Siapkan `BACKUP_PASSPHRASE_FILE` yang hanya dapat dibaca operator.
+
+   ```bash
+   docker compose up -d --build osc_base
+   BACKUP_PASSPHRASE_FILE=/path/passphrase \
+     ./osc_base/scripts/upgrade_legacy_volume.sh /path/backup-sebelum-upgrade.gpg
+   ./scripts/deploy.sh
    ```

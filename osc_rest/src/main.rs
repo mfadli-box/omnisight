@@ -11,12 +11,18 @@ use axum::{
 };
 use axum_server::tls_rustls::RustlsConfig;
 use osc_rest::{
-    application::AuthService,
+    application::{use_cases::ingest_telemetry::IngestTelemetryUseCase, AuthService},
     config::{self, Config},
     infrastructure::{
-        database, hris_client::HrisClientImpl, postgres::PgAuthRepository, security::Crypto,
+        database, hris_client::HrisClientImpl, postgres::PgAuthRepository,
+        postgres_telemetry::PgTelemetryRepository, security::Crypto,
     },
-    presentation::{self, handlers::health, middleware::method_label, telemetry},
+    presentation::{
+        self,
+        handlers::{health, telemetry},
+        middleware::method_label,
+        router::{telemetry_metrics_router, telemetry_router},
+    },
 };
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use tracing_subscriber::EnvFilter;
@@ -74,36 +80,41 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     drop(db_config);
 
     let repo = Arc::new(PgAuthRepository(pool.clone()));
-    let app = presentation::router(Arc::new(AuthService {
+    let auth = Arc::new(AuthService {
         users: repo.clone(),
         hris: Arc::new(HrisClientImpl::new(hris_allowed_hosts)),
         audit: repo.clone(),
         sessions: repo,
         security,
-    }))
-    .merge(health::router(pool.clone()))
-    .layer(
-        CorsLayer::new()
-            .allow_origin(cors_allowed_origins)
-            .allow_methods([Method::GET, Method::POST])
-            .allow_headers([
-                header::AUTHORIZATION,
-                header::CONTENT_TYPE,
-                HeaderName::from_static("x-company-id"),
-            ]),
-    )
-    .layer(
-        TraceLayer::new_for_http().make_span_with(|request: &Request| {
-            tracing::info_span!(
-                "http_request",
-                method = method_label(request.method()),
-                route = request
-                    .extensions()
-                    .get::<MatchedPath>()
-                    .map(MatchedPath::as_str),
-            )
-        }),
-    );
+    });
+    let app = presentation::router(auth.clone())
+        .merge(telemetry_metrics_router(
+            auth,
+            Arc::new(PgTelemetryRepository(pool.clone())),
+        ))
+        .merge(health::router(pool.clone()))
+        .layer(
+            CorsLayer::new()
+                .allow_origin(cors_allowed_origins)
+                .allow_methods([Method::GET, Method::POST])
+                .allow_headers([
+                    header::AUTHORIZATION,
+                    header::CONTENT_TYPE,
+                    HeaderName::from_static("x-company-id"),
+                ]),
+        )
+        .layer(
+            TraceLayer::new_for_http().make_span_with(|request: &Request| {
+                tracing::info_span!(
+                    "http_request",
+                    method = method_label(request.method()),
+                    route = request
+                        .extensions()
+                        .get::<MatchedPath>()
+                        .map(MatchedPath::as_str),
+                )
+            }),
+        );
 
     let listener = tokio::net::TcpListener::bind(bind_address).await?;
     tracing::info!(address = %listener.local_addr()?, "REST listener ready");
@@ -111,8 +122,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     if let Some(config) = telemetry {
         let tls = RustlsConfig::from_pem_file(config.tls_cert_file, config.tls_key_file).await?;
-        let app = telemetry::router(telemetry::Receiver {
-            pool,
+        let app = telemetry_router(telemetry::Receiver {
+            ingest: IngestTelemetryUseCase(Arc::new(PgTelemetryRepository(pool))),
             agent_id: config.agent_id,
             key: config.hmac_key,
         });
@@ -133,3 +144,6 @@ mod login_tests;
 
 #[cfg(test)]
 mod tenant_middleware_tests;
+
+#[cfg(test)]
+mod ingest_telemetry_tests;

@@ -100,11 +100,19 @@ fn load_telemetry() -> io::Result<Option<TelemetryConfig>> {
     let Some(bind) = optional("TELEMETRY_BIND")? else {
         return Ok(None);
     };
-    let key = read_secret(
-        &required("TELEMETRY_HMAC_KEY_FILE")?,
-        "TELEMETRY_HMAC_KEY_FILE",
-    )?;
-    let key = Zeroizing::new(key.trim().as_bytes().to_vec());
+    let key = match optional("HMAC_SECRET_KEY_FILE")? {
+        Some(path) => {
+            let value = read_secret(&path, "HMAC_SECRET_KEY_FILE")?;
+            Zeroizing::new(value.trim().as_bytes().to_vec())
+        }
+        None => match explicit_secret("HMAC_SECRET_KEY")? {
+            Some(value) => Zeroizing::new(value.as_bytes().to_vec()),
+            None => {
+                let value = required_secret("TELEMETRY_HMAC_KEY", None, "/run/secrets/hmac_key")?;
+                Zeroizing::new(value.trim().as_bytes().to_vec())
+            }
+        },
+    };
     if !(32..=4096).contains(&key.len()) {
         return Err(io::Error::other("invalid telemetry key length"));
     }

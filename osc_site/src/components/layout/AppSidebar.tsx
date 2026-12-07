@@ -8,7 +8,7 @@ const modules = [
   { name: "User & RBAC", icon: Users },
   { name: "Gateway", icon: Waypoints },
   { name: "Container", icon: Boxes },
-  { name: "Monitoring", icon: Activity },
+  { name: "Monitoring", icon: Activity, href: "/telemetry" },
   { name: "Network", icon: Network },
   { name: "CMDB", icon: Database },
   { name: "Ticketing", icon: Ticket },
@@ -27,7 +27,11 @@ export function AppSidebar({ collapsed = false, onToggle, onNavigate }: Props) {
     <nav aria-label="Navigasi utama" className="sidebar-nav">
       <Link href="/dashboard" onClick={onNavigate} className={`sidebar-link ${pathname === "/dashboard" ? "active" : ""}`} title={collapsed ? "Overview" : undefined} aria-current={pathname === "/dashboard" ? "page" : undefined}><LayoutDashboard size={18} />{!collapsed && <span>Overview</span>}</Link>
       {!collapsed && <div className="side-caption">MODUL</div>}
-      {modules.map(({ name, icon: Icon }) => <div key={name} className="sidebar-link sidebar-unavailable" aria-disabled="true" title={`${name} belum tersedia`}><Icon size={18} />{!collapsed && <span>{name}</span>}</div>)}
+      {modules.map(({ name, icon: Icon, href }) => href ? (
+        <Link key={name} href={href} onClick={onNavigate} className={`sidebar-link ${pathname === href ? "active" : ""}`} title={collapsed ? name : undefined} aria-label={collapsed ? name : undefined} aria-current={pathname === href ? "page" : undefined}>
+          <Icon size={18} />{!collapsed && <span>{name}</span>}
+        </Link>
+      ) : <div key={name} className="sidebar-link sidebar-unavailable" aria-disabled="true" title={`${name} belum tersedia`}><Icon size={18} />{!collapsed && <span>{name}</span>}</div>)}
     </nav>
     {!collapsed && <div className="side-bottom"><LockKeyhole size={16} /><span>OmniSight<small>Operations workspace</small></span></div>}
   </aside>;

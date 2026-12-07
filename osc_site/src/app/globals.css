@@ -63,3 +63,80 @@
 .spin{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}
+
+.telemetry-dashboard {
+  --telemetry-positive: #08715f;
+  --telemetry-positive-bg: #e5f6f0;
+}
+.dark .telemetry-dashboard {
+  --telemetry-positive: #8ee3c5;
+  --telemetry-positive-bg: #25423c;
+}
+.telemetry-title { margin-bottom: 26px; }
+.telemetry-title h1 { margin: 0 0 6px; }
+.telemetry-controls {
+  display: flex; align-items: end; justify-content: space-between;
+  flex-wrap: wrap; gap: 16px; margin-bottom: 20px;
+}
+.telemetry-controls .combobox {
+  display: grid; grid-template-columns: minmax(110px, 1fr) minmax(135px, 1fr);
+  width: min(100%, 440px);
+}
+.telemetry-controls .combobox label { grid-column: 1 / -1; }
+.telemetry-controls .combobox input, .telemetry-controls .combobox select { width: 100%; border-color: var(--border); }
+.telemetry-refresh { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.telemetry-refresh label { display: grid; gap: 5px; }
+.telemetry-refresh select { border-color: var(--border); }
+.telemetry-refresh > span { margin-bottom: 8px; }
+.telemetry-online { background: var(--telemetry-positive-bg); color: var(--telemetry-positive); }
+.telemetry-neutral { background: var(--bg); color: var(--ink); }
+.telemetry-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.telemetry-pulse { animation: telemetry-pulse 2s ease-out infinite; }
+@keyframes telemetry-pulse {
+  0% { box-shadow: 0 0 0 0 currentColor; }
+  65%, 100% { box-shadow: 0 0 0 7px transparent; }
+}
+.telemetry-kpis {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px; margin: 20px 0 29px;
+}
+.telemetry-kpi { padding: 16px 18px; display: grid; justify-items: start; align-content: start; gap: 8px; }
+.telemetry-kpi div { display: flex; align-items: center; gap: 8px; }
+.telemetry-kpi div svg { color: var(--accent); }
+.telemetry-kpi h2 { font-size: 13px; font-weight: 600; }
+.telemetry-kpi time, .telemetry-kpi strong { font-size: 17px; font-weight: 650; }
+.telemetry-kpi p { font-size: 12px; }
+.telemetry-trends-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.telemetry-trends-heading h2 { font-size: 18px; font-weight: 650; }
+.telemetry-trends-heading p { font-size: 12px; }
+.telemetry-tabs { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 15px; }
+.telemetry-tabs button { border: 1px solid var(--border); border-radius: 7px; padding: 7px 13px; color: var(--ink); background: var(--surface); }
+.telemetry-tabs button[data-state=active] { border-color: var(--accent); color: var(--telemetry-positive); background: var(--telemetry-positive-bg); }
+.telemetry-grid[data-state=active] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.telemetry-chart { padding: 16px 14px 10px; }
+.telemetry-chart-heading { display: flex; align-items: center; gap: 10px; padding: 0 4px; }
+.telemetry-chart-heading h2 { font-weight: 650; }
+.telemetry-chart-heading p, .telemetry-legend { font-size: 12px; }
+.telemetry-chart-heading strong { margin-left: auto; text-align: right; font-size: 18px; }
+.telemetry-chart-icon {
+  display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px;
+  background: var(--telemetry-positive-bg); color: var(--accent);
+}
+.telemetry-chart-icon--memory { color: #6584de; }
+.telemetry-chart-icon--disk { color: #b3702c; }
+.telemetry-chart-frame { height: 206px; margin-top: 14px; }
+.telemetry-chart-empty { display: grid; height: 100%; padding: 15px; place-items: center; text-align: center; }
+.telemetry-legend { display: flex; gap: 14px; margin: 8px 4px 0; }
+.telemetry-legend li { display: flex; align-items: center; gap: 5px; }
+.telemetry-legend li span { width: 8px; height: 8px; border-radius: 50%; }
+.telemetry-empty { display: grid; place-items: center; gap: 12px; padding: 42px 18px; text-align: center; }
+.telemetry-empty svg { color: var(--accent); }
+@media (max-width: 890px) {
+  .telemetry-grid[data-state=active] { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .telemetry-kpis { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .telemetry-pulse { animation: none; }
+}

@@ -1,16 +1,21 @@
+name: omnisight
+
 x-runtime: &runtime
   init: true
   restart: unless-stopped
-  security_opt:
-    - no-new-privileges:true
+  security_opt: [no-new-privileges:true]
   cap_drop: [ALL]
   pids_limit: 128
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
 
-x-logging: &default-logging
-  driver: json-file
-  options:
-    max-size: "10m"
-    max-file: "3"
+x-health: &health
+  interval: 10s
+  timeout: 5s
+  retries: 3
 
 networks:
   blackbox:
@@ -23,7 +28,6 @@ services:
     build: ./osc_base
     container_name: osc_base
     hostname: osc_base
-    logging: *default-logging
     environment:
       POSTGRES_DB: omnisight_db
       POSTGRES_USER: postgres
@@ -34,12 +38,20 @@ services:
     mem_limit: 512m
     cpus: 1.0
     healthcheck:
-      test: [CMD, pg_isready, -h, 127.0.0.1, -U, omnisight_user, -d, omnisight_db]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-    ports:
-      - "36661:5432"
+      <<: *health
+      start_period: 40s
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -h 127.0.0.1 -U postgres -d omnisight_db
+          && psql -X -w -U postgres -d omnisight_db -Atqc
+          "SELECT 1 WHERE EXISTS (SELECT FROM pg_extension WHERE extname = 'postgis')
+          AND has_column_privilege(to_regrole('omnisight_user'), to_regclass('public.dat_agent'), 'status', 'SELECT')
+          AND has_column_privilege(to_regrole('omnisight_user'), to_regclass('public.trx_agent_telemetry'), 'payload', 'SELECT')
+          AND has_column_privilege(to_regrole('omnisight_user'), to_regclass('public.dat_role'), 'code', 'SELECT')
+          AND EXISTS (SELECT FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'log_activity' AND column_name = 'payload')"
+          | grep -qx 1
     networks:
       blackbox:
         ipv4_address: 172.99.66.1
@@ -49,7 +61,6 @@ services:
     build: ./osc_rest
     container_name: osc_rest
     hostname: osc_rest
-    logging: *default-logging
     depends_on:
       osc_base:
         condition: service_healthy
@@ -62,7 +73,7 @@ services:
       HRIS_ALLOWED_HOSTS: ${HRIS_ALLOWED_HOSTS:-}
       TELEMETRY_BIND: 0.0.0.0:8443
       TELEMETRY_AGENT_ID: ${AGENT_ID:-flight-agent}
-      TELEMETRY_HMAC_KEY_FILE: /run/secrets/hmac_key
+      HMAC_SECRET_KEY_FILE: /run/secrets/hmac_key
       TELEMETRY_TLS_CERT_FILE: /run/secrets/telemetry_cert
       TELEMETRY_TLS_KEY_FILE: /run/secrets/telemetry_tls_key
     secrets: [db_password, jwt_secret, mfa_key, hmac_key, telemetry_cert, telemetry_tls_key]
@@ -70,12 +81,9 @@ services:
     mem_limit: 512m
     cpus: 1.0
     healthcheck:
+      <<: *health
+      start_period: 15s
       test: [CMD, /bin/osc_rest, healthcheck]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-    ports:
-      - "36662:8080"
     networks:
       blackbox:
         ipv4_address: 172.99.66.2
@@ -85,7 +93,6 @@ services:
     build: ./osc_site
     container_name: osc_site
     hostname: osc_site
-    logging: *default-logging
     depends_on:
       osc_rest:
         condition: service_healthy
@@ -99,12 +106,11 @@ services:
     mem_limit: 384m
     cpus: 1.0
     healthcheck:
+      <<: *health
+      start_period: 15s
       test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
-      interval: 5s
-      timeout: 4s
-      retries: 12
     ports:
-      - "36663:3000"
+      - "${WEB_BIND_IP:-0.0.0.0}:${WEB_PORT:-36663}:3000"
     networks:
       blackbox:
         ipv4_address: 172.99.66.3
@@ -114,12 +120,11 @@ services:
     build: ./osc_auto
     container_name: osc_auto
     hostname: osc_auto
-    logging: *default-logging
     depends_on:
       osc_rest:
         condition: service_healthy
     environment:
-      AGENT_ENDPOINT: https://osc_rest:8443/api/v1/agent/telemetry
+      AGENT_ENDPOINT: ${BACKEND_TELEMETRY_URL:-https://osc_rest:8443/api/v1/agent/telemetry}
       AGENT_ID: ${AGENT_ID:-flight-agent}
       AGENT_HMAC_KEY_FILE: /run/secrets/hmac_key
       SSL_CERT_FILE: /run/secrets/telemetry_cert
@@ -130,16 +135,16 @@ services:
     mem_limit: 128m
     cpus: 0.5
     healthcheck:
-      test: [CMD, omnisight-agent, healthcheck]
-      interval: 10s
-      timeout: 3s
-      retries: 6
+      <<: *health
+      start_period: 25s
+      test: [CMD, /bin/omnisight-agent, healthcheck]
     networks:
       blackbox:
         ipv4_address: 172.99.66.4
 
 volumes:
   xbase:
+    name: omnisight_xbase
     driver: local
 
 secrets:

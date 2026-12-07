@@ -64,18 +64,24 @@ class OmniSightQA:
     def company(self, section):
         return uuid_field(self.value("company_id", section), f"{section}.company_id")
 
-    def post(self, url, **kwargs):
+    def request(self, method, url, **kwargs):
         try:
-            return self.session.post(
-                url, timeout=(3, 12), allow_redirects=False, **kwargs
+            return self.session.request(
+                method, url, timeout=(3, 12), allow_redirects=False, **kwargs
             )
         except requests.RequestException as exc:
             pytest.fail(f"Request fixture gagal ({type(exc).__name__})", pytrace=False)
 
-    def rest(self, route, company, *, payload=None, access=None):
-        base = https_endpoint(
+    def post(self, url, **kwargs):
+        return self.request("POST", url, **kwargs)
+
+    def rest_base(self):
+        return https_endpoint(
             self.value("rest_url"), "rest_url", allow_loopback_http=True
-        )
+        ).rstrip("/")
+
+    def rest(self, route, company, *, payload=None, access=None):
+        base = self.rest_base()
         headers = {"X-Company-ID": company}
         if access is not None:
             headers["Authorization"] = f"Bearer {access}"
@@ -147,6 +153,27 @@ class OmniSightQA:
             uuid_field(access.get(claim), claim)
             require(access[claim] == refresh.get(claim), f"Klaim sesi berbeda: {claim}")
         return data, access
+
+    def expect_encrypted_session(self, response):
+        self.expect_status(response, 200)
+        data = self.json(response)
+        require(data.get("status") == "authenticated", "BFF belum menghasilkan sesi")
+        self.expect_no_tokens(data)
+        cookie = next((item for item in response.cookies if item.name == "omnisight_session"), None)
+        require(
+            cookie is not None and cookie.secure and cookie.path == "/" and bool(cookie.value),
+            "Cookie sesi Secure Path=/ tidak tersedia",
+        )
+        attributes = {name.lower(): value for name, value in cookie._rest.items()}
+        require(
+            "httponly" in attributes and attributes.get("samesite", "").lower() == "lax",
+            "Cookie sesi tidak memakai HttpOnly dan SameSite=Lax",
+        )
+        require(
+            "." not in cookie.value and cookie.value not in response.text,
+            "Respons BFF menampilkan nilai sesi atau format JWT mentah",
+        )
+        require(response.headers.get("Cache-Control") == "no-store", "Respons dapat di-cache")
 
     def expect_cookie_session(self, response, company):
         self.expect_status(response, 200)

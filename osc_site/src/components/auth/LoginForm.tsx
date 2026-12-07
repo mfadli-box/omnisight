@@ -13,8 +13,9 @@ import { FallbackNoticeBanner } from "./FallbackNoticeBanner";
 type AuthResponse = { status?: string; fallback_notice?: boolean; mfa_required?: boolean };
 type Mode = "login" | "recovery" | "mfa" | "complete";
 
-export function LoginForm({ companies, initialCompany = "" }: { companies: Option[]; initialCompany?: string }) {
+export function LoginForm({ companies, initialCompany = "", destination = "/dashboard" }: { companies: Option[]; initialCompany?: string; destination?: "/dashboard" | "/telemetry" }) {
   const router = useRouter();
+  const destinationLabel = destination === "/telemetry" ? "telemetri" : "dashboard";
   const setCompany = useCompanyStore((state) => state.setCompanyId);
   const [mode, setMode] = useState<Mode>("login");
   const [notice, setNotice] = useState(false);
@@ -28,15 +29,15 @@ export function LoginForm({ companies, initialCompany = "" }: { companies: Optio
     if (mode !== "complete") return;
     const timer = setTimeout(() => {
       setCompany(companyId);
-      router.replace("/dashboard");
+      router.replace(destination);
       router.refresh();
     }, 5000);
     return () => clearTimeout(timer);
-  }, [mode, companyId, setCompany, router]);
+  }, [mode, companyId, setCompany, router, destination]);
 
   function complete() {
     setCompany(login.getValues("company_id"));
-    router.replace("/dashboard");
+    router.replace(destination);
     router.refresh();
   }
 
@@ -82,11 +83,11 @@ export function LoginForm({ companies, initialCompany = "" }: { companies: Optio
   }
 
   return <div className="login-card"><div className="eyebrow">SELAMAT DATANG</div><h2>{mode === "mfa" ? "Verifikasi akun" : mode === "complete" ? "Autentikasi berhasil" : "Masuk ke OmniSight"}</h2>
-    <p>{mode === "mfa" ? "Masukkan kode dari aplikasi autentikator Anda." : mode === "complete" ? "Anda akan diarahkan ke dashboard dalam beberapa detik." : "Gunakan akun perusahaan Anda untuk melanjutkan."}</p>
+    <p>{mode === "mfa" ? "Masukkan kode dari aplikasi autentikator Anda." : mode === "complete" ? `Anda akan diarahkan ke ${destinationLabel} dalam beberapa detik.` : "Gunakan akun perusahaan Anda untuk melanjutkan."}</p>
     {!companies.length && <div className="notice">Daftar perusahaan belum dikonfigurasi.</div>}
     {notice && <FallbackNoticeBanner />}
     {error && <div className="error" role="alert">{error}</div>}
-    {mode === "complete" ? <button className="login-submit login-continue" onClick={complete}>Lanjut ke dashboard <span>→</span></button> : mode === "mfa" ? <form onSubmit={mfa.handleSubmit((values) => request("mfa", values))} noValidate>
+    {mode === "complete" ? <button className="login-submit login-continue" onClick={complete}>Lanjut ke {destinationLabel} <span>→</span></button> : mode === "mfa" ? <form onSubmit={mfa.handleSubmit((values) => request("mfa", values))} noValidate>
       <label>Kode autentikasi<input {...mfa.register("code")} inputMode="numeric" autoComplete="one-time-code" maxLength={6} aria-invalid={!!mfa.formState.errors.code} /></label>
       {mfa.formState.errors.code && <p className="field-error" role="alert">{mfa.formState.errors.code.message}</p>}
       <button className="login-submit" disabled={busy}>{busy ? <><LoaderCircle className="spin" size={17} /> Memverifikasi…</> : "Verifikasi kode"}</button>

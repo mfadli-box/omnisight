@@ -10,7 +10,7 @@ use axum::{
 use crate::application::AuthService;
 
 use super::{
-    handlers::auth,
+    handlers::{auth, telemetry},
     logout,
     middleware::{
         audit::audit_logging_middleware,
@@ -56,4 +56,24 @@ pub(super) fn with_protection(
 
 async fn context(Extension(tenant): Extension<TenantContext>) -> Json<TenantContext> {
     Json(tenant)
+}
+
+/// Telemetri memakai listener HTTPS agen yang terpisah dari API browser.
+pub fn telemetry_router(receiver: telemetry::Receiver) -> Router {
+    Router::new()
+        .route("/api/v1/telemetry/ingest", post(telemetry::ingest))
+        .route("/api/v1/agent/telemetry", post(telemetry::legacy_ingest))
+        .layer(DefaultBodyLimit::max(64 * 1024))
+        .with_state(Arc::new(receiver))
+}
+
+pub fn telemetry_metrics_router(
+    auth: Arc<AuthService>,
+    repository: Arc<crate::infrastructure::postgres_telemetry::PgTelemetryRepository>,
+) -> Router {
+    Router::new()
+        .route("/api/v1/telemetry/metrics", get(telemetry::metrics))
+        .route_layer(middleware::from_fn_with_state(auth, tenant_middleware))
+        .layer(middleware::from_fn(no_store))
+        .with_state(repository)
 }
