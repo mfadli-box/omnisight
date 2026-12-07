@@ -16,28 +16,43 @@ def signed_fixture(qa, sent_at):
     if len(key) < 32:
         pytest.fail("Secret fixture agen perlu minimal 32 byte", pytrace=False)
     url = qa.telemetry_url()
-    body = json.dumps({
-        "agent_id": agent,
-        "hostname": "qa-fixture",
-        "os": "linux",
-        "collected_at": datetime.fromtimestamp(sent_at, timezone.utc).isoformat(),
-        "cpu_percent": 0,
-        "memory_total_bytes": 1024,
-        "memory_used_bytes": 128,
-        "disk_total_bytes": 2048,
-        "disk_used_bytes": 256,
-        "interfaces": [],
-        "processes": {
-            "total": 0, "running": 0, "sleeping": 0, "stopped": 0,
-            "other": 0, "inaccessible": 0,
+    body = json.dumps(
+        {
+            "agent_id": agent,
+            "hostname": "qa-fixture",
+            "os": "linux",
+            "collected_at": datetime.fromtimestamp(sent_at, timezone.utc).isoformat(),
+            "cpu_percent": 0,
+            "memory_total_bytes": 1024,
+            "memory_used_bytes": 128,
+            "disk_total_bytes": 2048,
+            "disk_used_bytes": 256,
+            "interfaces": [],
+            "processes": {
+                "total": 0,
+                "running": 0,
+                "sleeping": 0,
+                "stopped": 0,
+                "other": 0,
+                "inaccessible": 0,
+            },
         },
-    }, separators=(",", ":")).encode("utf-8")
+        separators=(",", ":"),
+    ).encode("utf-8")
     nonce = secrets.token_hex(32)
     timestamp = str(sent_at)
     uri = requests.Request("POST", url).prepare().path_url
-    canonical = "\n".join((
-        "v1", agent, "POST", uri, timestamp, nonce, hashlib.sha256(body).hexdigest(),
-    )).encode("utf-8")
+    canonical = "\n".join(
+        (
+            "v1",
+            agent,
+            "POST",
+            uri,
+            timestamp,
+            nonce,
+            hashlib.sha256(body).hexdigest(),
+        )
+    ).encode("utf-8")
     signature = hmac.new(key, canonical, hashlib.sha256).hexdigest()
     headers = {
         "Content-Type": "application/json",
@@ -65,5 +80,7 @@ def test_telemetry_rejects_unauthorized_requests(qa, case):
 def test_telemetry_accepts_fresh_nonce_only_once(qa):
     url, body, headers = signed_fixture(qa, int(time.time()))
     response = qa.post(url, data=body, headers=headers)
-    assert 200 <= response.status_code < 300, "Telemetri fixture yang sah harus diterima"
+    assert (
+        200 <= response.status_code < 300
+    ), "Telemetri fixture yang sah harus diterima"
     qa.expect_status(qa.post(url, data=body, headers=headers), 401)

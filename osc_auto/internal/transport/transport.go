@@ -30,7 +30,8 @@ func New(endpoint, agentID string, key []byte) (*Client, error) {
 		return nil, fmt.Errorf("invalid agent ID")
 	}
 	for _, r := range agentID {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+		valid := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_'
+		if !valid {
 			return nil, fmt.Errorf("invalid agent ID")
 		}
 	}
@@ -80,7 +81,7 @@ func (c *Client) sendOnce(ctx context.Context, body []byte) (bool, error) {
 	if err != nil {
 		return true, fmt.Errorf("telemetry request failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return false, nil

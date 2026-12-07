@@ -11,7 +11,6 @@ from uuid import UUID
 import pytest
 import requests
 
-
 AUTH_FIELDS = {"access_token", "refresh_token", "challenge_token"}
 TOKEN_COOKIES = ("access_token", "refresh_token", "mfa_token", "company_id")
 
@@ -51,10 +50,15 @@ class OmniSightQA:
     def value(self, name, section=None):
         source = self.config if section is None else self.config.get(section)
         if not isinstance(source, dict):
-            pytest.fail(f"Bagian konfigurasi fixture belum tersedia: {section}", pytrace=False)
+            pytest.fail(
+                f"Bagian konfigurasi fixture belum tersedia: {section}", pytrace=False
+            )
         value = source.get(name)
         label = f"{section}.{name}" if section else name
-        require(isinstance(value, str) and bool(value), f"Konfigurasi fixture wajib diisi: {label}")
+        require(
+            isinstance(value, str) and bool(value),
+            f"Konfigurasi fixture wajib diisi: {label}",
+        )
         return value
 
     def company(self, section):
@@ -69,11 +73,15 @@ class OmniSightQA:
             pytest.fail(f"Request fixture gagal ({type(exc).__name__})", pytrace=False)
 
     def rest(self, route, company, *, payload=None, access=None):
-        base = https_endpoint(self.value("rest_url"), "rest_url", allow_loopback_http=True)
+        base = https_endpoint(
+            self.value("rest_url"), "rest_url", allow_loopback_http=True
+        )
         headers = {"X-Company-ID": company}
         if access is not None:
             headers["Authorization"] = f"Bearer {access}"
-        return self.post(f"{base.rstrip('/')}/api/v1/auth/{route}", headers=headers, json=payload)
+        return self.post(
+            f"{base.rstrip('/')}/api/v1/auth/{route}", headers=headers, json=payload
+        )
 
     def login(self, section, *, recovery=False):
         payload = self.credentials(section)
@@ -123,8 +131,10 @@ class OmniSightQA:
         except (ValueError, UnicodeError, binascii.Error):
             pytest.fail("Klaim JWT tidak dapat dibaca", pytrace=False)
         require(isinstance(payload, dict), "Klaim JWT harus berupa objek")
-        require(payload.get("company_id") == company and payload.get("kind") == kind,
-                "Klaim company atau jenis JWT tidak sesuai")
+        require(
+            payload.get("company_id") == company and payload.get("kind") == kind,
+            "Klaim company atau jenis JWT tidak sesuai",
+        )
         return payload
 
     def expect_session(self, response, company):
@@ -146,25 +156,38 @@ class OmniSightQA:
         token_values = {}
         for name in ("access_token", "refresh_token"):
             cookie = next((c for c in response.cookies if c.name == name), None)
-            require(cookie is not None and cookie.secure and bool(cookie.value),
-                    f"Cookie Secure tidak tersedia: {name}")
+            require(
+                cookie is not None and cookie.secure and bool(cookie.value),
+                f"Cookie Secure tidak tersedia: {name}",
+            )
             attributes = {key.lower(): value for key, value in cookie._rest.items()}
-            require("httponly" in attributes and attributes.get("samesite", "").lower() == "strict",
-                    f"Cookie harus memakai HttpOnly dan SameSite=Strict: {name}")
+            require(
+                "httponly" in attributes
+                and attributes.get("samesite", "").lower() == "strict",
+                f"Cookie harus memakai HttpOnly dan SameSite=Strict: {name}",
+            )
             require(cookie.value not in response.text, "Nilai JWT muncul pada body BFF")
             token_values[name] = cookie.value
         self.claims(token_values["access_token"], company, "access")
         self.claims(token_values["refresh_token"], company, "refresh")
-        require(response.cookies.get("company_id") == company, "Cookie company BFF tidak sesuai")
-        require(response.headers.get("Cache-Control") == "no-store", "Sesi BFF dapat tersimpan di cache")
+        require(
+            response.cookies.get("company_id") == company,
+            "Cookie company BFF tidak sesuai",
+        )
+        require(
+            response.headers.get("Cache-Control") == "no-store",
+            "Sesi BFF dapat tersimpan di cache",
+        )
         return token_values
 
     def finish_bff_session(self):
         if self.session.cookies.get("access_token"):
             response = self.bff("logout", {})
             self.expect_status(response, 200)
-            require(not any(c.name in TOKEN_COOKIES for c in self.session.cookies),
-                    "Cookie autentikasi tersisa setelah logout")
+            require(
+                not any(c.name in TOKEN_COOKIES for c in self.session.cookies),
+                "Cookie autentikasi tersisa setelah logout",
+            )
 
     def telemetry_url(self):
         return https_endpoint(self.value("url", "telemetry"), "telemetry.url")
@@ -176,9 +199,13 @@ class OmniSightQA:
             pytest.fail("Audit PostgreSQL memerlukan psycopg", pytrace=False)
         dsn = self.value("audit_dsn")
         try:
-            with psycopg.connect(dsn, connect_timeout=5, options="-c statement_timeout=5000") as conn:
+            with psycopg.connect(
+                dsn, connect_timeout=5, options="-c statement_timeout=5000"
+            ) as conn:
                 conn.execute("SET TRANSACTION READ ONLY")
-                conn.execute("SELECT set_config('omnisight.company_id', %s, true)", (company,))
+                conn.execute(
+                    "SELECT set_config('omnisight.company_id', %s, true)", (company,)
+                )
                 rows = conn.execute(
                     """
                     SELECT auth_method, outcome FROM public.log_hris_auth
@@ -188,8 +215,10 @@ class OmniSightQA:
                 ).fetchall()
         except psycopg.Error as exc:
             pytest.fail(f"Pembacaan audit gagal ({type(exc).__name__})", pytrace=False)
-        require(len(rows) == len(expected) and set(rows) == expected,
-                "Jejak audit HRIS untuk sesi ini tidak sesuai")
+        require(
+            len(rows) == len(expected) and set(rows) == expected,
+            "Jejak audit HRIS untuk sesi ini tidak sesuai",
+        )
 
 
 @pytest.fixture(scope="session")
@@ -200,7 +229,9 @@ def qa_config():
     try:
         config = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        pytest.fail("Berkas OMNISIGHT_QA_CONFIG tidak dapat dibaca sebagai JSON", pytrace=False)
+        pytest.fail(
+            "Berkas OMNISIGHT_QA_CONFIG tidak dapat dibaca sebagai JSON", pytrace=False
+        )
     require(isinstance(config, dict), "Konfigurasi harus berupa objek JSON")
     return config
 

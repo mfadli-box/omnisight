@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+
+# This file is sourced by the non-root PostgreSQL entrypoint on an empty volume.
+OMNISIGHT_RUNTIME_PASSWORD="$(cat /run/secrets/db_password)" \
+  psql -X -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+\getenv password OMNISIGHT_RUNTIME_PASSWORD
+CREATE ROLE omnisight_user LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'password';
+\unset password
+GRANT SELECT (id, hris_url) ON public.dat_company TO omnisight_user;
+GRANT SELECT (id, username, backup_password_hash, mfa_secret_encrypted, mfa_last_step),
+      UPDATE (mfa_last_step) ON public.dat_user TO omnisight_user;
+GRANT SELECT ON public.trx_user_company_access TO omnisight_user;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.trx_auth_session TO omnisight_user;
+GRANT INSERT ON public.log_activity, public.log_hris_auth TO omnisight_user;
+GRANT SELECT, INSERT, DELETE ON public.trx_telemetry_nonce TO omnisight_user;
+GRANT SELECT, INSERT, UPDATE ON public.trx_telemetry_latest TO omnisight_user;
+SQL

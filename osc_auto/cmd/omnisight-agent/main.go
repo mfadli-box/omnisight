@@ -18,6 +18,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
+		sample, err := os.Stat(os.Getenv("AGENT_HEALTH_FILE"))
+		if err != nil || time.Since(sample.ModTime()) > 150*time.Second {
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		log.Fatal(err)
 	}
@@ -61,6 +68,7 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	healthFile := os.Getenv("AGENT_HEALTH_FILE")
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -71,6 +79,9 @@ func run() error {
 			body, err = json.Marshal(metrics)
 			if err == nil {
 				err = client.Send(cycle, body)
+				if err == nil && healthFile != "" {
+					err = os.WriteFile(healthFile, nil, 0600)
+				}
 			}
 		}
 		cancel()

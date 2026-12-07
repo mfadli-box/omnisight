@@ -38,7 +38,7 @@ func Nonce() (string, error) {
 func Signature(key []byte, agent, method, uri, timestamp, nonce string, body []byte) string {
 	digest := sha256.Sum256(body)
 	mac := hmac.New(sha256.New, key)
-	fmt.Fprintf(mac, "v1\n%s\n%s\n%s\n%s\n%s\n%x", agent, method, uri, timestamp, nonce, digest)
+	_, _ = fmt.Fprintf(mac, "v1\n%s\n%s\n%s\n%s\n%s\n%x", agent, method, uri, timestamp, nonce, digest)
 	return hex.EncodeToString(mac.Sum(nil))
 }
 

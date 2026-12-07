@@ -1,0 +1,157 @@
+x-runtime: &runtime
+  init: true
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  pids_limit: 128
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+networks:
+  blackbox:
+    name: blackbox
+    external: true
+
+services:
+  osc_base:
+    <<: *runtime
+    build: ./osc_base
+    container_name: osc_base
+    hostname: osc_base
+    logging: *default-logging
+    environment:
+      POSTGRES_DB: omnisight_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin_password
+    group_add: ["10001"]
+    secrets: [db_admin_password, db_password]
+    volumes: [xbase:/var/lib/postgresql/data]
+    mem_limit: 512m
+    cpus: 1.0
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, omnisight_user, -d, omnisight_db]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    ports:
+      - "36661:5432"
+    networks:
+      blackbox:
+        ipv4_address: 172.99.66.1
+
+  osc_rest:
+    <<: *runtime
+    build: ./osc_rest
+    container_name: osc_rest
+    hostname: osc_rest
+    logging: *default-logging
+    depends_on:
+      osc_base:
+        condition: service_healthy
+    environment:
+      REST_BIND: 0.0.0.0:8080
+      DB_HOST: osc_base
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      JWT_SIGNING_KEY_FILE: /run/secrets/jwt_secret
+      MFA_ENCRYPTION_KEY_FILE: /run/secrets/mfa_key
+      HRIS_ALLOWED_HOSTS: ${HRIS_ALLOWED_HOSTS:-}
+      TELEMETRY_BIND: 0.0.0.0:8443
+      TELEMETRY_AGENT_ID: ${AGENT_ID:-flight-agent}
+      TELEMETRY_HMAC_KEY_FILE: /run/secrets/hmac_key
+      TELEMETRY_TLS_CERT_FILE: /run/secrets/telemetry_cert
+      TELEMETRY_TLS_KEY_FILE: /run/secrets/telemetry_tls_key
+    secrets: [db_password, jwt_secret, mfa_key, hmac_key, telemetry_cert, telemetry_tls_key]
+    read_only: true
+    mem_limit: 512m
+    cpus: 1.0
+    healthcheck:
+      test: [CMD, /bin/osc_rest, healthcheck]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    ports:
+      - "36662:8080"
+    networks:
+      blackbox:
+        ipv4_address: 172.99.66.2
+
+  osc_site:
+    <<: *runtime
+    build: ./osc_site
+    container_name: osc_site
+    hostname: osc_site
+    logging: *default-logging
+    depends_on:
+      osc_rest:
+        condition: service_healthy
+    environment:
+      REST_API_URL: http://osc_rest:8080
+      OMNISIGHT_COMPANIES: "${OMNISIGHT_COMPANIES:-[]}"
+    read_only: true
+    tmpfs: [/tmp:size=32m]
+    mem_limit: 384m
+    cpus: 1.0
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    ports:
+      - "36663:3000"
+    networks:
+      blackbox:
+        ipv4_address: 172.99.66.3
+
+  osc_auto:
+    <<: *runtime
+    build: ./osc_auto
+    container_name: osc_auto
+    hostname: osc_auto
+    logging: *default-logging
+    depends_on:
+      osc_rest:
+        condition: service_healthy
+    environment:
+      AGENT_ENDPOINT: https://osc_rest:8443/api/v1/agent/telemetry
+      AGENT_ID: ${AGENT_ID:-flight-agent}
+      AGENT_HMAC_KEY_FILE: /run/secrets/hmac_key
+      SSL_CERT_FILE: /run/secrets/telemetry_cert
+      AGENT_HEALTH_FILE: /tmp/omnisight-last-delivery
+    secrets: [hmac_key, telemetry_cert]
+    read_only: true
+    tmpfs: ["/tmp:size=8m,mode=1777"]
+    mem_limit: 128m
+    cpus: 0.5
+    healthcheck:
+      test: [CMD, omnisight-agent, healthcheck]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    networks:
+      blackbox:
+        ipv4_address: 172.99.66.4
+
+volumes:
+  xbase:
+    driver: local
+
+secrets:
+  db_admin_password:
+    file: ${OMNISIGHT_SECRETS_DIR:-./secrets}/db_admin_password.txt
+  db_password:
+    file: ${OMNISIGHT_SECRETS_DIR:-./secrets}/db_password.txt
+  jwt_secret:
+    file: ${OMNISIGHT_SECRETS_DIR:-./secrets}/jwt_secret.txt
+  mfa_key:
+    file: ${OMNISIGHT_SECRETS_DIR:-./secrets}/mfa_key.txt
+  hmac_key:
+    file: ${OMNISIGHT_SECRETS_DIR:-./secrets}/hmac_key.txt
+  telemetry_cert:
+    file: ${OMNISIGHT_SECRETS_DIR:-./secrets}/telemetry_cert.pem
+  telemetry_tls_key:
+    file: ${OMNISIGHT_SECRETS_DIR:-./secrets}/telemetry_tls_key.pem

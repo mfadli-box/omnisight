@@ -12,6 +12,8 @@ def test_hris_outage_requires_and_accepts_recovery_password(qa):
     try:
         assert data.get("notice") == "recovery_mode"
         assert claims.get("recovery") is True
-        qa.expect_audit(company, claims, {("hris", "unavailable"), ("recovery", "accepted")})
+        qa.expect_audit(
+            company, claims, {("hris", "unavailable"), ("recovery", "accepted")}
+        )
     finally:
         qa.expect_status(qa.rest("logout", company, access=data["access_token"]), 204)

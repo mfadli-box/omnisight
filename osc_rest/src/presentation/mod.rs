@@ -183,3 +183,5 @@ async fn logout(
 
 #[cfg(test)]
 mod tests;
+
+pub mod telemetry;
