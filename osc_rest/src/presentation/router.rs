@@ -1,0 +1,59 @@
+use std::sync::Arc;
+
+use axum::{
+    extract::DefaultBodyLimit,
+    middleware,
+    routing::{get, post},
+    Extension, Json, Router,
+};
+
+use crate::application::AuthService;
+
+use super::{
+    handlers::auth,
+    logout,
+    middleware::{
+        audit::audit_logging_middleware,
+        tenant::{tenant_middleware, TenantContext},
+    },
+    no_store, refresh, verify_mfa,
+};
+
+pub fn router(auth: Arc<AuthService>) -> Router {
+    let logout =
+        Router::new()
+            .route("/logout", post(logout))
+            .route_layer(middleware::from_fn_with_state(
+                auth.clone(),
+                tenant_middleware,
+            ));
+    let auth_routes = Router::new()
+        .route("/login", post(auth::login))
+        .route("/mfa/verify", post(verify_mfa))
+        .route("/refresh", post(refresh))
+        .merge(logout);
+    let protected = with_protection(Router::new().route("/context", get(context)), auth.clone());
+
+    Router::new()
+        .nest("/api/v1/auth", auth_routes)
+        .nest("/api/v1/protected", protected)
+        .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(middleware::from_fn(no_store))
+        .with_state(auth)
+}
+
+pub(super) fn with_protection(
+    router: Router<Arc<AuthService>>,
+    auth: Arc<AuthService>,
+) -> Router<Arc<AuthService>> {
+    router
+        .route_layer(middleware::from_fn_with_state(
+            auth.clone(),
+            audit_logging_middleware,
+        ))
+        .route_layer(middleware::from_fn_with_state(auth, tenant_middleware))
+}
+
+async fn context(Extension(tenant): Extension<TenantContext>) -> Json<TenantContext> {
+    Json(tenant)
+}

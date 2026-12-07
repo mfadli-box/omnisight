@@ -1,43 +1,22 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{rejection::JsonRejection, DefaultBodyLimit, Request, State},
+    extract::{rejection::JsonRejection, Request, State},
     http::{header, HeaderMap, StatusCode},
-    middleware::{self, Next},
+    middleware::Next,
     response::{IntoResponse, Response},
-    routing::post,
-    Extension, Json, Router,
+    Extension, Json,
 };
 use serde::Serialize;
-use uuid::Uuid;
 
 use crate::{
-    application::{
-        AuthService, LoginInput, LoginUseCase, MfaInput, MfaVerifyUseCase, RefreshInput,
-        RefreshTokenUseCase,
-    },
+    application::{AuthService, MfaInput, MfaVerifyUseCase, RefreshInput, RefreshTokenUseCase},
     domain::{AuthSession, Error},
 };
 
-pub fn router(auth: Arc<AuthService>) -> Router {
-    let protected =
-        Router::new()
-            .route("/logout", post(logout))
-            .route_layer(middleware::from_fn_with_state(
-                auth.clone(),
-                tenant_middleware,
-            ));
-    let routes = Router::new()
-        .route("/login", post(login))
-        .route("/mfa/verify", post(verify_mfa))
-        .route("/refresh", post(refresh))
-        .merge(protected);
-    Router::new()
-        .nest("/api/v1/auth", routes)
-        .layer(DefaultBodyLimit::max(16 * 1024))
-        .layer(middleware::from_fn(no_store))
-        .with_state(auth)
-}
+use middleware::tenant::company;
+pub use middleware::tenant::tenant_middleware;
+pub use router::router;
 
 struct ApiError(Error);
 
@@ -68,19 +47,6 @@ impl IntoResponse for ApiError {
     }
 }
 
-fn single_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
-    let all = headers.get_all(name);
-    let mut values = all.iter();
-    let value = values.next()?.to_str().ok()?;
-    values.next().is_none().then_some(value)
-}
-
-fn company(headers: &HeaderMap) -> Result<Uuid, ApiError> {
-    single_header(headers, "x-company-id")
-        .and_then(|value| Uuid::parse_str(value).ok())
-        .ok_or(ApiError(Error::Forbidden))
-}
-
 async fn no_store(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     response.headers_mut().insert(
@@ -88,32 +54,6 @@ async fn no_store(request: Request, next: Next) -> Response {
         "no-store".parse().expect("valid header"),
     );
     response
-}
-
-pub async fn tenant_middleware(
-    State(auth): State<Arc<AuthService>>,
-    mut request: Request,
-    next: Next,
-) -> Response {
-    let company = match company(request.headers()) {
-        Ok(company) => company,
-        Err(error) => return error.into_response(),
-    };
-    let Some(token) = single_header(request.headers(), "authorization")
-        .and_then(|value| value.split_once(' '))
-        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
-        .map(|(_, token)| token.to_owned())
-    else {
-        return ApiError(Error::Denied).into_response();
-    };
-    let result = auth.authorize(company, &token).await;
-    match result {
-        Ok(session) => {
-            request.extensions_mut().insert(session);
-            next.run(request).await
-        }
-        Err(error) => ApiError(error).into_response(),
-    }
 }
 
 fn auth_input<T>(input: Result<Json<T>, JsonRejection>) -> Result<T, Response> {
@@ -126,21 +66,6 @@ fn auth_input<T>(input: Result<Json<T>, JsonRejection>) -> Result<T, Response> {
         )
             .into_response()
     })
-}
-
-async fn login(
-    State(auth): State<Arc<AuthService>>,
-    headers: HeaderMap,
-    input: Result<Json<LoginInput>, JsonRejection>,
-) -> Result<impl IntoResponse, Response> {
-    let company_id = company(&headers).map_err(IntoResponse::into_response)?;
-    let input = auth_input(input)?;
-    Ok(Json(
-        LoginUseCase(&auth)
-            .run(company_id, input)
-            .await
-            .map_err(|error| ApiError(error).into_response())?,
-    ))
 }
 
 async fn verify_mfa(
@@ -184,4 +109,7 @@ async fn logout(
 #[cfg(test)]
 mod tests;
 
+pub mod handlers;
+pub mod middleware;
+pub mod router;
 pub mod telemetry;

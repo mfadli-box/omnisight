@@ -1,16 +1,14 @@
-use std::sync::Arc;
+pub mod argon2;
+pub mod jwt;
 
 use aes_gcm::{
     aead::{Aead, Payload},
     Aes256Gcm, KeyInit, Nonce,
 };
-use argon2::{Argon2, PasswordHash, PasswordVerifier};
 use async_trait::async_trait;
 use hmac::{Hmac, Mac};
-use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use sha1::Sha1;
 use subtle::ConstantTimeEq;
-use tokio::sync::Semaphore;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -20,22 +18,17 @@ use crate::{
 };
 
 pub struct Crypto {
-    signing: EncodingKey,
-    verification: DecodingKey,
+    jwt: jwt::Jwt,
     mfa_cipher: Aes256Gcm,
-    hash_slots: Arc<Semaphore>,
+    passwords: argon2::PasswordRecovery,
 }
 
 impl Crypto {
     pub fn new(signing_key: &[u8], mfa_key: &[u8]) -> Result<Self, Error> {
-        if signing_key.len() < 32 {
-            return Err(Error::Internal);
-        }
         Ok(Self {
-            signing: EncodingKey::from_secret(signing_key),
-            verification: DecodingKey::from_secret(signing_key),
+            jwt: jwt::Jwt::new(signing_key)?,
             mfa_cipher: Aes256Gcm::new_from_slice(mfa_key).map_err(|_| Error::Internal)?,
-            hash_slots: Arc::new(Semaphore::new(4)),
+            passwords: argon2::PasswordRecovery::new(),
         })
     }
 }
@@ -60,30 +53,7 @@ impl Security for Crypto {
         hash: String,
         password: Zeroizing<String>,
     ) -> Result<bool, Error> {
-        let permit = self
-            .hash_slots
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| Error::Unavailable)?;
-        tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            let parsed = PasswordHash::new(&hash).map_err(|_| Error::Internal)?;
-            if parsed.algorithm.as_str() != "argon2id"
-                || parsed.version != Some(19)
-                || !matches!(parsed.params.get_decimal("m"), Some(19_456..=65_536))
-                || !matches!(parsed.params.get_decimal("t"), Some(2..=6))
-                || !matches!(parsed.params.get_decimal("p"), Some(1..=4))
-            {
-                return Err(Error::Internal);
-            }
-            match Argon2::default().verify_password(password.as_bytes(), &parsed) {
-                Ok(()) => Ok(true),
-                Err(argon2::password_hash::Error::Password) => Ok(false),
-                Err(_) => Err(Error::Internal),
-            }
-        })
-        .await
-        .map_err(|_| Error::Internal)?
+        self.passwords.verify(hash, password).await
     }
 
     fn verify_totp(
@@ -122,23 +92,11 @@ impl Security for Crypto {
     }
 
     fn sign(&self, claims: Claims) -> Result<String, Error> {
-        encode(&Header::new(Algorithm::HS256), &claims, &self.signing).map_err(|_| Error::Internal)
+        self.jwt.sign(claims)
     }
 
     fn decode(&self, token: &str, kind: TokenKind) -> Result<Claims, Error> {
-        if token.len() > 4096 {
-            return Err(Error::Denied);
-        }
-        let mut validation = Validation::new(Algorithm::HS256);
-        validation.leeway = 0;
-        validation.set_issuer(&["omnisight"]);
-        validation.set_audience(&["omnisight-rest"]);
-        let data =
-            decode::<Claims>(token, &self.verification, &validation).map_err(|_| Error::Denied)?;
-        if data.claims.kind != kind {
-            return Err(Error::Denied);
-        }
-        Ok(data.claims)
+        self.jwt.decode(token, kind)
     }
 }
 

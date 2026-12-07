@@ -11,6 +11,8 @@ GRANT SELECT (id, hris_url) ON public.dat_company TO omnisight_user;
 GRANT SELECT (id, username, backup_password_hash, mfa_secret_encrypted, mfa_last_step),
       UPDATE (mfa_last_step) ON public.dat_user TO omnisight_user;
 GRANT SELECT ON public.trx_user_company_access TO omnisight_user;
+GRANT SELECT (id, company_id, code) ON public.dat_role TO omnisight_user;
+GRANT SELECT (user_id, company_id, role_id) ON public.trx_user_role TO omnisight_user;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.trx_auth_session TO omnisight_user;
 GRANT INSERT ON public.log_activity, public.log_hris_auth TO omnisight_user;
 GRANT SELECT, INSERT, DELETE ON public.trx_telemetry_nonce TO omnisight_user;

@@ -15,18 +15,21 @@ use async_trait::async_trait;
 use axum::{
     body::{to_bytes, Body},
     http::Request,
+    Router,
 };
 use serde_json::{json, Value};
 use tower::ServiceExt;
+use uuid::Uuid;
 
 use super::*;
 use crate::{
     domain::{
-        AuditRepository, AuthMethod, AuthOutcome, Company, HrisClient, HrisResult,
-        SessionRepository, User, UserRepository,
+        traits::hris_repository::{HrisAuthResult, HrisClient, HrisError},
+        ActivityAudit, AuditRepository, AuthMethod, AuthOutcome, Company, SessionRepository, User,
+        UserRepository,
     },
     infrastructure::{
-        hris::HrisClientImpl,
+        hris_client::HrisClientImpl,
         security::{totp, Crypto},
     },
 };
@@ -57,6 +60,13 @@ impl UserRepository for Store {
     async fn member(&self, _: AuthSession) -> Result<bool, Error> {
         Ok(self.member.load(Ordering::Relaxed))
     }
+    async fn roles(&self, _: AuthSession) -> Result<Vec<String>, Error> {
+        Ok(Vec::new())
+    }
+    async fn role_ids(&self, _: AuthSession) -> Result<Vec<Uuid>, Error> {
+        Ok(Vec::new())
+    }
+
     async fn claim_mfa_attempt(&self, _: AuthSession) -> Result<Option<Vec<u8>>, Error> {
         Ok(self
             .refresh
@@ -70,6 +80,10 @@ impl UserRepository for Store {
 
 #[async_trait]
 impl AuditRepository for Store {
+    async fn activity(&self, _: ActivityAudit) -> Result<(), Error> {
+        unreachable!("fixture ini hanya menguji rute autentikasi")
+    }
+
     async fn login(&self, _: AuthSession, _: AuthMethod, _: AuthOutcome) -> Result<(), Error> {
         Ok(())
     }
@@ -113,15 +127,24 @@ impl SessionRepository for Store {
     }
 }
 
-struct Gateway(bool);
+enum Gateway {
+    Outage,
+    Rejected,
+    InvalidResponse,
+}
 
 #[async_trait]
 impl HrisClient for Gateway {
-    async fn authenticate(&self, _: &str, _: &str, _: &str) -> HrisResult {
-        if self.0 {
-            HrisResult::Unavailable
-        } else {
-            HrisResult::Rejected
+    async fn verify_credentials(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<HrisAuthResult, HrisError> {
+        match self {
+            Self::Outage => Err(HrisError::ServiceUnavailable),
+            Self::Rejected => Ok(HrisAuthResult::Rejected),
+            Self::InvalidResponse => Err(HrisError::InvalidResponse),
         }
     }
 }
@@ -175,7 +198,7 @@ async fn fallback_tenant_rotation_and_logout() {
         ..Store::default()
     });
     let company = Uuid::from_u128(1);
-    let app = test_app(store.clone(), Arc::new(Gateway(true)));
+    let app = test_app(store.clone(), Arc::new(Gateway::Outage));
     let (status, next) = request(
         &app,
         "/login",
@@ -200,6 +223,7 @@ async fn fallback_tenant_rotation_and_logout() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(session["notice"], "recovery_mode");
+    assert_eq!(session["fallback_notice"], true);
     let access = session["access_token"].as_str().unwrap();
     assert_eq!(
         request(&app, "/logout", None, Some(access), Value::Null)
@@ -273,12 +297,19 @@ async fn hris_denial_and_host_policy_do_not_start_recovery() {
     let store = Arc::new(Store::default());
     let company = Some(Uuid::from_u128(1));
     let input = json!({"username": "tester", "password": "test-primary", "recovery_password": "test-recovery"});
-    let app = test_app(store.clone(), Arc::new(Gateway(false)));
+    let app = test_app(store.clone(), Arc::new(Gateway::Rejected));
     assert_eq!(
         request(&app, "/login", company, None, input.clone())
             .await
             .0,
         StatusCode::UNAUTHORIZED
+    );
+    let app = test_app(store.clone(), Arc::new(Gateway::InvalidResponse));
+    assert_eq!(
+        request(&app, "/login", company, None, input.clone())
+            .await
+            .0,
+        StatusCode::INTERNAL_SERVER_ERROR
     );
     let app = test_app(store, Arc::new(HrisClientImpl::new([])));
     assert_eq!(
@@ -291,8 +322,13 @@ struct AcceptedGateway;
 
 #[async_trait]
 impl HrisClient for AcceptedGateway {
-    async fn authenticate(&self, _: &str, _: &str, _: &str) -> HrisResult {
-        HrisResult::Accepted
+    async fn verify_credentials(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<HrisAuthResult, HrisError> {
+        Ok(HrisAuthResult::Accepted { employee_id: None })
     }
 }
 
@@ -332,6 +368,16 @@ async fn mfa_challenge_issues_tokens_only_after_verification() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(challenge["status"], "mfa_required");
+    assert_eq!(challenge["mfa_required"], true);
+    let temporary = Uuid::parse_str(challenge["temp_session_id"].as_str().unwrap()).unwrap();
+    let temporary_claims = crate::infrastructure::security::jwt::Jwt::new(&[1; 32])
+        .unwrap()
+        .decode(
+            challenge["challenge_token"].as_str().unwrap(),
+            crate::application::TokenKind::Mfa,
+        )
+        .unwrap();
+    assert_eq!(temporary, temporary_claims.sid);
     assert!(challenge.get("access_token").is_none());
     let step = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -352,7 +398,7 @@ async fn mfa_challenge_issues_tokens_only_after_verification() {
 
 #[tokio::test]
 async fn invalid_json_returns_only_generic_error() {
-    let app = test_app(Arc::new(Store::default()), Arc::new(Gateway(false)));
+    let app = test_app(Arc::new(Store::default()), Arc::new(Gateway::Rejected));
     let (status, body) = request(
         &app,
         "/login",

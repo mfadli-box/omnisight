@@ -3,8 +3,8 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::domain::{
-    AuditRepository, AuthMethod, AuthOutcome, AuthSession, Company, Error, SessionRepository, User,
-    UserRepository,
+    ActivityAudit, AuditRepository, AuthMethod, AuthOutcome, AuthSession, Company, Error,
+    SessionRepository, User, UserRepository,
 };
 
 pub struct PgAuthRepository(pub PgPool);
@@ -71,6 +71,38 @@ impl UserRepository for PgAuthRepository {
         Ok(allowed)
     }
 
+    async fn roles(&self, session: AuthSession) -> Result<Vec<String>, Error> {
+        let mut tx = self.scoped(session.company_id).await?;
+        let roles = sqlx::query_scalar(
+            "SELECT r.code FROM public.trx_user_role ur
+             JOIN public.dat_role r ON r.id = ur.role_id AND r.company_id = ur.company_id
+             WHERE ur.company_id = $1 AND ur.user_id = $2
+             ORDER BY r.code",
+        )
+        .bind(session.company_id)
+        .bind(session.user_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        tx.commit().await.map_err(db_error)?;
+        Ok(roles)
+    }
+
+    async fn role_ids(&self, session: AuthSession) -> Result<Vec<Uuid>, Error> {
+        let mut tx = self.scoped(session.company_id).await?;
+        let ids = sqlx::query_scalar(
+            "SELECT role_id FROM public.trx_user_role
+             WHERE company_id = $1 AND user_id = $2 ORDER BY role_id",
+        )
+        .bind(session.company_id)
+        .bind(session.user_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        tx.commit().await.map_err(db_error)?;
+        Ok(ids)
+    }
+
     async fn claim_mfa_attempt(&self, session: AuthSession) -> Result<Option<Vec<u8>>, Error> {
         let mut tx = self.scoped(session.company_id).await?;
         let secret = sqlx::query_scalar::<_, Option<Vec<u8>>>(
@@ -96,6 +128,24 @@ impl UserRepository for PgAuthRepository {
 
 #[async_trait]
 impl AuditRepository for PgAuthRepository {
+    async fn activity(&self, event: ActivityAudit) -> Result<(), Error> {
+        let mut tx = self.scoped(event.company_id).await?;
+        sqlx::query(
+            "INSERT INTO public.log_activity
+             (company_id, user_id, action, outcome, correlation_id, payload)
+             VALUES ($1, $2, 'http.request', $3, $4, $5::text::jsonb)",
+        )
+        .bind(event.company_id)
+        .bind(event.user_id)
+        .bind(event.status.to_string())
+        .bind(event.correlation_id)
+        .bind(event.payload.to_string())
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        tx.commit().await.map_err(db_error)
+    }
+
     async fn login(
         &self,
         session: AuthSession,
@@ -109,6 +159,7 @@ impl AuditRepository for PgAuthRepository {
         };
         let outcome_name = match outcome {
             AuthOutcome::Accepted => "accepted",
+            AuthOutcome::FallbackUsed => "FALLBACK_USED",
             AuthOutcome::Denied => "denied",
             AuthOutcome::Unavailable => "unavailable",
             AuthOutcome::Blocked => "blocked",

@@ -1,3 +1,5 @@
+pub mod traits;
+
 use async_trait::async_trait;
 use uuid::Uuid;
 
@@ -28,43 +30,42 @@ pub enum Error {
     Internal,
 }
 
-pub enum HrisResult {
-    Accepted,
-    Rejected,
-    Unavailable,
-    Unsafe,
-    InvalidResponse,
-}
-
 #[async_trait]
 pub trait UserRepository: Send + Sync {
     async fn company(&self, id: Uuid) -> Result<Option<Company>, Error>;
     async fn login_user(&self, company: Uuid, username: &str) -> Result<Option<User>, Error>;
     async fn member(&self, session: AuthSession) -> Result<bool, Error>;
+    async fn roles(&self, session: AuthSession) -> Result<Vec<String>, Error>;
+    async fn role_ids(&self, session: AuthSession) -> Result<Vec<Uuid>, Error>;
     async fn claim_mfa_attempt(&self, session: AuthSession) -> Result<Option<Vec<u8>>, Error>;
 }
 
-#[async_trait]
-pub trait HrisClient: Send + Sync {
-    async fn authenticate(&self, url: &str, username: &str, password: &str) -> HrisResult;
-}
-
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AuthMethod {
     Hris,
     Recovery,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AuthOutcome {
     Accepted,
+    FallbackUsed,
     Denied,
     Unavailable,
     Blocked,
 }
 
+pub struct ActivityAudit {
+    pub user_id: Uuid,
+    pub company_id: Uuid,
+    pub correlation_id: Uuid,
+    pub status: u16,
+    pub payload: serde_json::Value,
+}
+
 #[async_trait]
 pub trait AuditRepository: Send + Sync {
+    async fn activity(&self, event: ActivityAudit) -> Result<(), Error>;
     async fn login(
         &self,
         session: AuthSession,

@@ -34,10 +34,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const data = await upstream.json();
     if (!upstream.ok) return NextResponse.json({ error: "authentication_failed" }, { status: upstream.status });
     if (action === "login" && !["authenticated", "mfa_required", "recovery_required"].includes(data.status)) return NextResponse.json({ error: "invalid_response" }, { status: 502 });
-    const response = NextResponse.json({ status: data.status, notice: data.notice ?? null });
+    const response = NextResponse.json({
+      status: data.status,
+      notice: data.notice ?? null,
+      fallback_notice: data.fallback_notice === true,
+      mfa_required: data.mfa_required === true || data.status === "mfa_required",
+    });
     response.headers.set("Cache-Control", "no-store");
     if (data.status === "authenticated" && typeof data.access_token === "string" && typeof data.refresh_token === "string") {
-      response.cookies.set("access_token", data.access_token, { ...cookieOptions, maxAge: 300 });
+      response.cookies.set("access_token", data.access_token, { ...cookieOptions, maxAge: 900 });
       response.cookies.set("refresh_token", data.refresh_token, { ...cookieOptions, maxAge: 604800 });
       response.cookies.set("mfa_token", "", { ...cookieOptions, maxAge: 0 });
       response.cookies.set("company_id", companyId, { ...cookieOptions, maxAge: 604800 });

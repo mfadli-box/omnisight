@@ -1,139 +1,135 @@
-use std::{env, fs, io, sync::Arc, time::Duration};
+use std::{
+    env, io,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    sync::Arc,
+    time::Duration,
+};
 
-use axum::{http::StatusCode, routing::get};
+use axum::{
+    extract::{MatchedPath, Request},
+    http::{header, HeaderName, Method},
+};
 use axum_server::tls_rustls::RustlsConfig;
-use base64::{engine::general_purpose::STANDARD, Engine};
 use osc_rest::{
     application::AuthService,
-    infrastructure::{hris::HrisClientImpl, postgres::PgAuthRepository, security::Crypto},
-    presentation::{self, telemetry},
+    config::{self, Config},
+    infrastructure::{
+        database, hris_client::HrisClientImpl, postgres::PgAuthRepository, security::Crypto,
+    },
+    presentation::{self, handlers::health, middleware::method_label, telemetry},
 };
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use zeroize::Zeroizing;
+use tower_http::{cors::CorsLayer, trace::TraceLayer};
+use tracing_subscriber::EnvFilter;
 
-fn required(name: &str) -> io::Result<String> {
-    env::var(name).map_err(|_| io::Error::other(format!("{name} is required")))
-}
+async fn probe_health() -> Result<(), Box<dyn std::error::Error>> {
+    let mut address = tokio::net::lookup_host(config::http_bind()?)
+        .await?
+        .next()
+        .ok_or_else(|| io::Error::other("no HTTP bind address available"))?;
+    match address.ip() {
+        IpAddr::V4(ip) if ip.is_unspecified() => address.set_ip(Ipv4Addr::LOCALHOST.into()),
+        IpAddr::V6(ip) if ip.is_unspecified() => address.set_ip(Ipv6Addr::LOCALHOST.into()),
+        _ => {}
+    }
 
-fn secret_file(name: &str) -> io::Result<Zeroizing<String>> {
-    fs::read_to_string(required(name)?)
-        .map(Zeroizing::new)
-        .map_err(|_| io::Error::other(format!("cannot read {name}")))
-}
-
-fn key(name: &str) -> io::Result<Zeroizing<Vec<u8>>> {
-    let file_name = format!("{name}_FILE");
-    let value = if env::var_os(&file_name).is_some() {
-        secret_file(&file_name)?
-    } else {
-        Zeroizing::new(required(name)?)
-    };
-    STANDARD
-        .decode(value.trim())
-        .map(Zeroizing::new)
-        .map_err(|_| io::Error::other(format!("{name} must be base64")))
-}
-
-async fn database() -> io::Result<sqlx::PgPool> {
-    let pool = PgPoolOptions::new()
-        .max_connections(10)
-        .acquire_timeout(Duration::from_secs(5));
-    let result = if env::var_os("DB_PASSWORD_FILE").is_some() {
-        let password = secret_file("DB_PASSWORD_FILE")?;
-        pool.connect_with(
-            PgConnectOptions::new()
-                .host(&required("DB_HOST")?)
-                .username("omnisight_user")
-                .database("omnisight_db")
-                .password(password.trim_end_matches(['\r', '\n'])),
-        )
-        .await
-    } else {
-        let url = Zeroizing::new(required("DATABASE_URL")?);
-        pool.connect(&url).await
-    };
-    result.map_err(|_| io::Error::other("database connection failed"))
+    reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(3))
+        .build()?
+        .get(format!("http://{address}/healthz"))
+        .send()
+        .await?
+        .error_for_status()?;
+    Ok(())
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if env::args().nth(1).as_deref() == Some("healthcheck") {
-        reqwest::Client::builder()
-            .no_proxy()
-            .timeout(Duration::from_secs(2))
-            .build()?
-            .get("http://127.0.0.1:8080/healthz")
-            .send()
-            .await?
-            .error_for_status()?;
-        return Ok(());
+        return probe_health().await;
     }
-    let signing = key("JWT_SIGNING_KEY")?;
-    let mfa = key("MFA_ENCRYPTION_KEY")?;
-    let security =
-        Crypto::new(&signing, &mfa).map_err(|_| io::Error::other("invalid key length"))?;
-    let pool = database().await?;
-    let repo = Arc::new(PgAuthRepository(pool.clone()));
-    let hosts = env::var("HRIS_ALLOWED_HOSTS").unwrap_or_default();
-    let hris = HrisClientImpl::new(
-        hosts
-            .split(',')
-            .map(str::trim)
-            .filter(|host| !host.is_empty())
-            .map(str::to_ascii_lowercase),
+
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
+        .init();
+
+    let Config {
+        bind_address,
+        database: db_config,
+        jwt_secret,
+        mfa_key,
+        hris_allowed_hosts,
+        cors_allowed_origins,
+        telemetry,
+        ..
+    } = Config::load()?;
+
+    let security = Arc::new(
+        Crypto::new(&jwt_secret, &mfa_key).map_err(|_| io::Error::other("invalid key length"))?,
     );
-    let health_pool = pool.clone();
+    drop((jwt_secret, mfa_key));
+    let pool = database::connect(&db_config).await?;
+    drop(db_config);
+
+    let repo = Arc::new(PgAuthRepository(pool.clone()));
     let app = presentation::router(Arc::new(AuthService {
         users: repo.clone(),
-        hris: Arc::new(hris),
+        hris: Arc::new(HrisClientImpl::new(hris_allowed_hosts)),
         audit: repo.clone(),
         sessions: repo,
-        security: Arc::new(security),
+        security,
     }))
-    .route(
-        "/healthz",
-        get(move || async move {
-            if matches!(
-                tokio::time::timeout(
-                    Duration::from_secs(2),
-                    sqlx::query("SELECT id FROM public.trx_auth_session LIMIT 0")
-                        .execute(&health_pool),
-                )
-                .await,
-                Ok(Ok(_))
-            ) {
-                StatusCode::OK
-            } else {
-                StatusCode::SERVICE_UNAVAILABLE
-            }
+    .merge(health::router(pool.clone()))
+    .layer(
+        CorsLayer::new()
+            .allow_origin(cors_allowed_origins)
+            .allow_methods([Method::GET, Method::POST])
+            .allow_headers([
+                header::AUTHORIZATION,
+                header::CONTENT_TYPE,
+                HeaderName::from_static("x-company-id"),
+            ]),
+    )
+    .layer(
+        TraceLayer::new_for_http().make_span_with(|request: &Request| {
+            tracing::info_span!(
+                "http_request",
+                method = method_label(request.method()),
+                route = request
+                    .extensions()
+                    .get::<MatchedPath>()
+                    .map(MatchedPath::as_str),
+            )
         }),
     );
 
-    let address = env::var("REST_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
-    let listener = tokio::net::TcpListener::bind(address).await?;
+    let listener = tokio::net::TcpListener::bind(bind_address).await?;
+    tracing::info!(address = %listener.local_addr()?, "REST listener ready");
     let http = async { axum::serve(listener, app).await };
-    if let Ok(tls_bind) = env::var("TELEMETRY_BIND") {
-        let tls = RustlsConfig::from_pem_file(
-            required("TELEMETRY_TLS_CERT_FILE")?,
-            required("TELEMETRY_TLS_KEY_FILE")?,
-        )
-        .await?;
-        let agent_id = required("TELEMETRY_AGENT_ID")?;
-        let secret = secret_file("TELEMETRY_HMAC_KEY_FILE")?;
-        let key = Zeroizing::new(secret.trim().as_bytes().to_vec());
-        if !(32..=4096).contains(&key.len()) {
-            return Err(io::Error::other("invalid telemetry key length").into());
-        }
+
+    if let Some(config) = telemetry {
+        let tls = RustlsConfig::from_pem_file(config.tls_cert_file, config.tls_key_file).await?;
         let app = telemetry::router(telemetry::Receiver {
             pool,
-            agent_id,
-            key,
+            agent_id: config.agent_id,
+            key: config.hmac_key,
         });
-        let https = axum_server::bind_rustls(tls_bind.parse::<std::net::SocketAddr>()?, tls)
-            .serve(app.into_make_service());
+        let https = axum_server::bind_rustls(config.bind, tls).serve(app.into_make_service());
         tokio::try_join!(http, https)?;
     } else {
         http.await?;
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod hris_client_tests;
+
+#[cfg(test)]
+#[path = "application/use_cases/login_tests.rs"]
+mod login_tests;
+
+#[cfg(test)]
+mod tenant_middleware_tests;
