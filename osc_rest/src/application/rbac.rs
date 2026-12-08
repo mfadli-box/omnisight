@@ -26,11 +26,12 @@ pub trait RecoveryHasher: Send + Sync {
 
 #[async_trait]
 pub trait RbacStore: Send + Sync {
+    async fn is_platform_admin(&self, actor: AuthSession) -> Result<bool, RbacError>;
     async fn has_permission(
         &self,
         user_id: Uuid,
         company_id: Uuid,
-        sub_module_code: &str,
+        section: Section,
         action: Action,
     ) -> Result<bool, RbacError>;
     async fn list_users(&self, company: Uuid, query: UserListQuery) -> Result<UserPage, RbacError>;

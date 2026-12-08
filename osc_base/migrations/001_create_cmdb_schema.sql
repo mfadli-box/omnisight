@@ -196,10 +196,10 @@ INSERT INTO public.dat_sub_module (module_id, sub_code, sub_name, route_path)
 SELECT module.id, feature.code, feature.name, feature.path
 FROM public.dat_module module
 CROSS JOIN (VALUES
-    ('CMDB01', 'Server', '/cmdb/servers'),
-    ('CMDB02', 'Aset Toko', '/cmdb/stores'),
-    ('CMDB03', 'IPAM', '/cmdb/ipam'),
-    ('CMDB04', 'Digisign', '/cmdb/digisign')
+    ('AM04', 'Server', '/cmdb/servers'),
+    ('AM05', 'Aset Toko', '/cmdb/stores'),
+    ('AM06', 'IPAM', '/cmdb/ipam'),
+    ('AM07', 'Digisign', '/cmdb/digisign')
 ) AS feature(code, name, path)
 WHERE module.code = 'AM'
 ON CONFLICT (module_id, sub_code) DO NOTHING;
@@ -209,7 +209,7 @@ SELECT role.id, submodule.sub_module_id, true, true, true, true, true
 FROM public.dat_role role CROSS JOIN public.dat_sub_module submodule
 WHERE ((role.company_id IS NULL AND role.code = 'SUPER_ADMIN')
        OR (role.company_id IS NOT NULL AND role.code = 'ROLE_SUPER_ADMIN'))
-  AND submodule.sub_code IN ('CMDB01', 'CMDB02', 'CMDB03', 'CMDB04')
+  AND submodule.sub_code IN ('AM04', 'AM05', 'AM06', 'AM07')
 ON CONFLICT (role_id, sub_module_id) DO NOTHING;
 
 CREATE FUNCTION public.cmdb_grant_runtime() RETURNS void LANGUAGE plpgsql AS $$

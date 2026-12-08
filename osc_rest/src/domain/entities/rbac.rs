@@ -44,6 +44,7 @@ impl Action {
 
 #[derive(Clone, Copy)]
 pub enum Section {
+    Settings,
     Users,
     Roles,
     Servers,
@@ -55,12 +56,23 @@ pub enum Section {
 impl Section {
     pub fn code(self) -> &'static str {
         match self {
+            Self::Settings => "SM00",
             Self::Users => "SM01",
             Self::Roles => "SM02",
-            Self::Servers => "CMDB01",
-            Self::Stores => "CMDB02",
-            Self::Ipam => "CMDB03",
-            Self::Digisign => "CMDB04",
+            Self::Servers => "AM04",
+            Self::Stores => "AM05",
+            Self::Ipam => "AM06",
+            Self::Digisign => "AM07",
+        }
+    }
+
+    pub fn legacy_code(self) -> Option<&'static str> {
+        match self {
+            Self::Servers => Some("CMDB01"),
+            Self::Stores => Some("CMDB02"),
+            Self::Ipam => Some("CMDB03"),
+            Self::Digisign => Some("CMDB04"),
+            _ => None,
         }
     }
 }

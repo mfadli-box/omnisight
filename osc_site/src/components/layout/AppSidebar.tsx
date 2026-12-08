@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Boxes, ClipboardCheck, ChevronLeft, ChevronRight, Database, KeyRound, LayoutDashboard, LockKeyhole, Network, Shield, Ticket, Users, Waypoints } from "lucide-react";
+import { Activity, Boxes, Building2, ClipboardCheck, ChevronLeft, ChevronRight, Database, KeyRound, LayoutDashboard, LockKeyhole, MapPin, Network, Shield, Ticket, Users, Waypoints } from "lucide-react";
 
 const modules = [
+  { name: "Perusahaan", icon: Building2, href: "/settings/companies" },
+  { name: "Area", icon: MapPin, href: "/settings/areas" },
   { name: "User & RBAC", icon: Users, href: "/settings/users" },
   { name: "Peran & Izin", icon: ClipboardCheck, href: "/settings/roles" },
   { name: "Gateway", icon: Waypoints },

@@ -144,15 +144,7 @@ impl RbacRepository {
         let mut tx = self.scoped(actor.company_id).await?;
         // Serialize tenant writes so delegation checks see the latest matrix and assignments.
         lock_tenant_writes(&mut tx, actor.company_id).await?;
-        if !permission(
-            &mut tx,
-            actor.user_id,
-            actor.company_id,
-            section.code(),
-            action,
-        )
-        .await?
-        {
+        if !permission(&mut tx, actor.user_id, actor.company_id, section, action).await? {
             return Err(RbacError::Forbidden);
         }
         Ok(tx)
@@ -175,7 +167,7 @@ pub(super) async fn permission(
     db: &mut PgConnection,
     user: Uuid,
     company: Uuid,
-    sub_module_code: &str,
+    section: Section,
     action: Action,
 ) -> Result<bool, RbacError> {
     sqlx::query_scalar(
@@ -183,17 +175,20 @@ pub(super) async fn permission(
             SELECT FROM public.trx_user_company_role a
             JOIN public.dat_user u ON u.id = a.user_id
             JOIN public.trx_role_permission p ON p.role_id = a.role_id
-            JOIN public.dat_sub_module s ON s.sub_module_id = p.sub_module_id
             WHERE a.user_id = $1 AND a.company_id = $2 AND a.is_active AND u.status = 'ACTIVE'
-              AND s.sub_code = $3 AND CASE $4::int
+              AND p.sub_module_id = COALESCE(
+                  (SELECT sub_module_id FROM public.dat_sub_module WHERE sub_code = $3),
+                  (SELECT sub_module_id FROM public.dat_sub_module WHERE sub_code = $5)
+              ) AND CASE $4::int
                 WHEN 1 THEN p.can_view WHEN 2 THEN p.can_create WHEN 4 THEN p.can_update
                 WHEN 8 THEN p.can_delete WHEN 16 THEN p.can_export ELSE false END
         )",
     )
     .bind(user)
     .bind(company)
-    .bind(sub_module_code)
+    .bind(section.code())
     .bind(action.bit())
+    .bind(section.legacy_code())
     .fetch_one(db)
     .await
     .map_err(db_error)
@@ -253,6 +248,37 @@ async fn ensure_member(db: &mut PgConnection, company: Uuid, user: Uuid) -> Resu
     present.then_some(()).ok_or(RbacError::NotFound)
 }
 
+async fn platform_role_status(
+    db: &mut PgConnection,
+    company: Uuid,
+    user: Uuid,
+) -> Result<Option<bool>, RbacError> {
+    sqlx::query_scalar(
+        "SELECT a.is_active FROM public.trx_user_company_role a JOIN public.dat_role r ON r.id = a.role_id
+        WHERE a.company_id = $1 AND a.user_id = $2 AND r.company_id IS NULL AND r.code = 'SUPER_ADMIN'",
+    )
+    .bind(company)
+    .bind(user)
+    .fetch_optional(db)
+    .await
+    .map_err(db_error)
+}
+
+async fn protect_platform_user(
+    db: &mut PgConnection,
+    actor: AuthSession,
+    target: Uuid,
+) -> Result<(), RbacError> {
+    if platform_role_status(db, actor.company_id, target)
+        .await?
+        .is_some()
+        && platform_role_status(db, actor.company_id, actor.user_id).await? != Some(true)
+    {
+        return Err(RbacError::Forbidden);
+    }
+    Ok(())
+}
+
 async fn set_roles(
     db: &mut PgConnection,
     actor: AuthSession,
@@ -270,6 +296,14 @@ async fn set_roles(
     .await
     .map_err(db_error)?;
     if available != roles.len() as i64 {
+        return Err(RbacError::Forbidden);
+    }
+    let grants_platform: bool = sqlx::query_scalar("SELECT EXISTS (
+        SELECT FROM public.dat_role WHERE id = ANY($1::uuid[]) AND company_id IS NULL AND code = 'SUPER_ADMIN'
+    )").bind(roles).fetch_one(&mut *db).await.map_err(db_error)?;
+    if grants_platform
+        && platform_role_status(db, actor.company_id, actor.user_id).await? != Some(true)
+    {
         return Err(RbacError::Forbidden);
     }
     within_ceiling(ceiling, role_permissions(db, roles).await?)?;
@@ -364,15 +398,23 @@ async fn editable_role(
 
 #[async_trait]
 impl RbacStore for RbacRepository {
+    async fn is_platform_admin(&self, actor: AuthSession) -> Result<bool, RbacError> {
+        let mut tx = self.scoped(actor.company_id).await?;
+        let platform =
+            platform_role_status(&mut tx, actor.company_id, actor.user_id).await? == Some(true);
+        tx.commit().await.map_err(db_error)?;
+        Ok(platform)
+    }
+
     async fn has_permission(
         &self,
         user_id: Uuid,
         company_id: Uuid,
-        sub_module_code: &str,
+        section: Section,
         action: Action,
     ) -> Result<bool, RbacError> {
         let mut tx = self.scoped(company_id).await?;
-        let allowed = permission(&mut tx, user_id, company_id, sub_module_code, action).await?;
+        let allowed = permission(&mut tx, user_id, company_id, section, action).await?;
         tx.commit().await.map_err(db_error)?;
         Ok(allowed)
     }
@@ -446,7 +488,7 @@ impl RbacStore for RbacRepository {
             &mut tx,
             actor.user_id,
             actor.company_id,
-            "SM01",
+            Section::Users,
             Action::Create,
         )
         .await?;
@@ -454,7 +496,7 @@ impl RbacStore for RbacRepository {
             &mut tx,
             actor.user_id,
             actor.company_id,
-            "SM01",
+            Section::Users,
             Action::Update,
         )
         .await?;
@@ -462,7 +504,7 @@ impl RbacStore for RbacRepository {
             &mut tx,
             actor.user_id,
             actor.company_id,
-            "SM01",
+            Section::Users,
             Action::Export,
         )
         .await?;
@@ -521,6 +563,7 @@ impl RbacStore for RbacRepository {
     ) -> Result<UserDTO, RbacError> {
         let mut tx = self.writable(actor, Section::Users, Action::Update).await?;
         ensure_member(&mut tx, actor.company_id, target).await?;
+        protect_platform_user(&mut tx, actor, target).await?;
         let ceiling = user_permissions(&mut tx, actor.company_id, actor.user_id).await?;
         within_ceiling(
             &ceiling,
@@ -545,6 +588,7 @@ impl RbacStore for RbacRepository {
     async fn remove_user(&self, actor: AuthSession, target: Uuid) -> Result<(), RbacError> {
         let mut tx = self.writable(actor, Section::Users, Action::Delete).await?;
         ensure_member(&mut tx, actor.company_id, target).await?;
+        protect_platform_user(&mut tx, actor, target).await?;
         let ceiling = user_permissions(&mut tx, actor.company_id, actor.user_id).await?;
         within_ceiling(
             &ceiling,

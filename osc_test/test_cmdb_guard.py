@@ -439,7 +439,7 @@ def test_rbac_read_only_user_cannot_mutate_cmdb(qa, cmdb_login, require_profile)
         JOIN public.trx_role_permission p ON p.role_id = r.id
         JOIN public.dat_sub_module m ON m.sub_module_id = p.sub_module_id
         WHERE assigned.company_id = %s AND assigned.user_id = %s AND assigned.is_active
-          AND m.sub_code IN ('CMDB01','CMDB02','CMDB03','CMDB04') ORDER BY m.sub_code
+          AND m.sub_code IN ('AM04','AM05','AM06','AM07') ORDER BY m.sub_code
     """,
         (UUID(operator.company), UUID(operator.user)),
     )
@@ -447,9 +447,9 @@ def test_rbac_read_only_user_cannot_mutate_cmdb(qa, cmdb_login, require_profile)
         grants
         == [
             ("OPERATOR", code, True, False, False, False, False)
-            for code in ("CMDB01", "CMDB02")
+            for code in ("AM04", "AM05")
         ],
-        "Operator fixture harus memiliki hanya View untuk CMDB01 dan CMDB02",
+        "Operator fixture harus memiliki hanya View untuk AM04 dan AM05",
     )
 
     candidate = f"QA-{uuid4().hex[:20].upper()}"
@@ -460,7 +460,7 @@ def test_rbac_read_only_user_cannot_mutate_cmdb(qa, cmdb_login, require_profile)
             visible["store_code"] == "BAL0001"
             and before["digisign"]
             and visible["digisign"] is None,
-            "CMDB02 View harus dapat membaca toko dan menyembunyikan bagian CMDB04",
+            "AM05 View harus dapat membaca toko dan menyembunyikan bagian AM07",
         )
         qa.expect_status(read_only("GET", "cmdb/servers"), 200)
         qa.expect_status(authorized("GET", "cmdb/ipam"), 200)

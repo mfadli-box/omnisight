@@ -15,6 +15,10 @@ pub enum HrisError {
 
 #[async_trait]
 pub trait HrisClient: Send + Sync {
+    fn endpoint_allowed(&self, _url: &str) -> bool {
+        false
+    }
+
     async fn verify_credentials(
         &self,
         hris_url: &str,

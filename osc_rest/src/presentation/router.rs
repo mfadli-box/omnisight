@@ -8,12 +8,16 @@ use axum::{
 };
 
 use crate::{
-    application::{rbac::RbacService, use_cases::cmdb::CmdbService, AuthService},
+    application::{
+        rbac::RbacService,
+        use_cases::{cmdb::CmdbService, settings::SettingsService},
+        AuthService,
+    },
     domain::entities::rbac::{Action, Section},
 };
 
 use super::{
-    handlers::{auth, cmdb, role, telemetry, user},
+    handlers::{area, auth, cmdb, company, role, telemetry, user},
     logout,
     middleware::{
         audit::{audit_logging_middleware, MetadataOnly},
@@ -116,9 +120,58 @@ fn guard_permission(
             service: service.clone(),
             section,
             action,
+            platform_only: false,
         },
         require_permission,
     ))
+}
+
+pub fn settings_router(
+    auth: Arc<AuthService>,
+    rbac: Arc<RbacService>,
+    service: Arc<SettingsService>,
+) -> Router {
+    let guard = |method, action| guard_permission(&rbac, method, Section::Settings, action);
+    let elevated = |method: MethodRouter<Arc<AuthService>>, action| {
+        method.route_layer(middleware::from_fn_with_state(
+            PermissionCheck {
+                service: rbac.clone(),
+                section: Section::Settings,
+                action,
+                platform_only: true,
+            },
+            require_permission,
+        ))
+    };
+    let routes = Router::new()
+        .route(
+            "/api/v1/companies",
+            guard(get(company::list), Action::View)
+                .merge(elevated(post(company::create), Action::Create)),
+        )
+        .route(
+            "/api/v1/companies/{id}",
+            elevated(put(company::update), Action::Update),
+        )
+        .route(
+            "/api/v1/companies/options",
+            guard(get(company::options), Action::View),
+        )
+        .route(
+            "/api/v1/areas",
+            guard(get(area::list), Action::View).merge(guard(post(area::create), Action::Create)),
+        )
+        .route(
+            "/api/v1/areas/{id}",
+            guard(put(area::update), Action::Update),
+        );
+
+    with_protection(routes, auth.clone())
+        .layer(Extension(service))
+        .layer(Extension(MetadataOnly))
+        .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(middleware::from_fn(no_store))
+        .with_state(auth)
 }
 
 pub fn cmdb_router(

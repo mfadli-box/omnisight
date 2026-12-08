@@ -13,7 +13,9 @@ use axum_server::tls_rustls::RustlsConfig;
 use osc_rest::{
     application::{
         rbac::RbacService,
-        use_cases::{cmdb::CmdbService, ingest_telemetry::IngestTelemetryUseCase},
+        use_cases::{
+            cmdb::CmdbService, ingest_telemetry::IngestTelemetryUseCase, settings::SettingsService,
+        },
         AuthService,
     },
     config::{self, Config},
@@ -22,14 +24,18 @@ use osc_rest::{
         hris_client::HrisClientImpl,
         postgres::PgAuthRepository,
         postgres_telemetry::PgTelemetryRepository,
-        repositories::{cmdb_repo::CmdbRepository, rbac_repo::RbacRepository},
+        repositories::{
+            cmdb_repo::CmdbRepository, rbac_repo::RbacRepository, settings_repo::SettingsRepository,
+        },
         security::Crypto,
     },
     presentation::{
         self,
         handlers::{health, telemetry},
         middleware::method_label,
-        router::{cmdb_router, rbac_router, telemetry_metrics_router, telemetry_router},
+        router::{
+            cmdb_router, rbac_router, settings_router, telemetry_metrics_router, telemetry_router,
+        },
     },
 };
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
@@ -101,6 +107,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let app = presentation::router(auth.clone())
         .merge(rbac_router(auth.clone(), rbac.clone()))
+        .merge(settings_router(
+            auth.clone(),
+            rbac.clone(),
+            Arc::new(SettingsService {
+                store: Arc::new(SettingsRepository(pool.clone())),
+                hris: auth.hris.clone(),
+            }),
+        ))
         .merge(cmdb_router(
             auth.clone(),
             rbac,
@@ -171,3 +185,6 @@ mod rbac_tests;
 
 #[cfg(test)]
 mod cmdb_tests;
+
+#[cfg(test)]
+mod settings_tests;

@@ -110,6 +110,10 @@ impl HrisClientImpl {
 
 #[async_trait]
 impl HrisClient for HrisClientImpl {
+    fn endpoint_allowed(&self, url: &str) -> bool {
+        self.endpoint(url).is_ok()
+    }
+
     async fn verify_credentials(
         &self,
         hris_url: &str,

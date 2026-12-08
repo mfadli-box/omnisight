@@ -20,12 +20,13 @@ export type ServerTableState = {
   onGlobalFilterChange: OnChangeFn<string>;
 };
 
-export function DataTable<T, TValue = unknown>({ columns, data, filename = "export", server, canExport = true, emptyMessage = "Belum ada data untuk ditampilkan." }: {
+export function DataTable<T, TValue = unknown>({ columns, data, filename = "export", server, canExport = true, loading = false, emptyMessage = "Belum ada data untuk ditampilkan." }: {
   columns: ColumnDef<T, TValue>[];
   data: T[];
   filename?: string;
   server?: ServerTableState;
   canExport?: boolean;
+  loading?: boolean;
   emptyMessage?: string;
 }) {
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -62,7 +63,11 @@ export function DataTable<T, TValue = unknown>({ columns, data, filename = "expo
     <div className="table-scroll"><table><thead>{table.getHeaderGroups().map((group) => <tr key={group.id}>{group.headers.map((header) => <th key={header.id} colSpan={header.colSpan} aria-sort={header.column.getIsSorted() === "asc" ? "ascending" : header.column.getIsSorted() === "desc" ? "descending" : undefined}>
       {!header.isPlaceholder && <>{header.column.getCanSort() ? <button className="sort" onClick={header.column.getToggleSortingHandler()}>{flexRender(header.column.columnDef.header, header.getContext())} {header.column.getIsSorted() === "asc" ? "↑" : header.column.getIsSorted() === "desc" ? "↓" : "↕"}</button> : flexRender(header.column.columnDef.header, header.getContext())}
       {header.column.getCanFilter() && <input aria-label={`Filter ${typeof header.column.columnDef.header === "string" ? header.column.columnDef.header : header.column.id}`} placeholder="Filter…" value={(header.column.getFilterValue() as string) ?? ""} onChange={(event) => header.column.setFilterValue(event.target.value)} />}</>}
-    </th>)}</tr>)}</thead><tbody>{table.getRowModel().rows.length ? table.getRowModel().rows.map((row) => <tr key={row.id}>{row.getVisibleCells().map((cell) => <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>) : <tr><td colSpan={Math.max(1, table.getVisibleLeafColumns().length)} className="empty">{emptyMessage}</td></tr>}</tbody></table></div>
+    </th>)}</tr>)}</thead><tbody aria-busy={loading}>
+      {loading ? Array.from({ length: 4 }, (_, index) => <tr key={index} aria-hidden="true">
+        {table.getVisibleLeafColumns().map((column) => <td key={column.id}><div className="h-4 w-3/4 rounded bg-[var(--soft)] motion-safe:animate-pulse" /></td>)}
+      </tr>) : table.getRowModel().rows.length ? table.getRowModel().rows.map((row) => <tr key={row.id}>{row.getVisibleCells().map((cell) => <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>) : <tr><td colSpan={Math.max(1, table.getVisibleLeafColumns().length)} className="empty">{emptyMessage}</td></tr>}</tbody></table></div>
+    {loading && <span className="sr-only" role="status">Memuat data…</span>}
     <DataTablePagination table={table} total={total} />
   </>;
 }

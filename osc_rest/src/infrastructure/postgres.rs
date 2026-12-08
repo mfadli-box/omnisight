@@ -30,7 +30,7 @@ impl UserRepository for PgAuthRepository {
     async fn company(&self, id: Uuid) -> Result<Option<Company>, Error> {
         let mut tx = self.scoped(id).await?;
         let row = sqlx::query_as::<_, (Option<String>,)>(
-            "SELECT hris_url FROM public.dat_company WHERE id = $1",
+            "SELECT hris_url FROM public.dat_company WHERE id = $1 AND is_active",
         )
         .bind(id)
         .fetch_optional(&mut *tx)
@@ -65,8 +65,15 @@ impl UserRepository for PgAuthRepository {
     async fn member(&self, session: AuthSession) -> Result<bool, Error> {
         let mut tx = self.scoped(session.company_id).await?;
         let allowed = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM public.trx_user_company_access WHERE company_id = $1 AND user_id = $2)",
-        ).bind(session.company_id).bind(session.user_id).fetch_one(&mut *tx).await.map_err(db_error)?;
+            "SELECT EXISTS (SELECT FROM public.trx_user_company_access a
+             JOIN public.dat_company c ON c.id = a.company_id AND c.is_active
+             WHERE a.company_id = $1 AND a.user_id = $2)",
+        )
+        .bind(session.company_id)
+        .bind(session.user_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
         Ok(allowed)
     }

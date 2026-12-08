@@ -47,7 +47,10 @@ INSERT INTO seed_submodule VALUES
     ('AM', 'AM03', 'Hardware Lifecycle'),
     ('TC', 'TC01', 'ITIL Service Desk'),
     ('SC', 'SC01', 'Threat Detection SIEM'),
-    ('PM', 'PAM01', 'Bastion Host PAM');
+    ('PM', CASE WHEN EXISTS (
+        SELECT FROM public.dat_submodule s JOIN public.dat_module m ON m.id = s.module_id
+        WHERE m.code = 'PM' AND s.code = 'PAM01'
+    ) THEN 'PAM01' ELSE 'PM01' END, 'Bastion Host PAM');
 
 INSERT INTO public.dat_submodule (module_id, code, name)
 SELECT m.id, s.code, s.name

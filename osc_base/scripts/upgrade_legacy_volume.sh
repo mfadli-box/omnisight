@@ -60,7 +60,28 @@ SELECT to_regprocedure('public.cmdb_grant_runtime()') IS NULL AS add_cmdb \gset
 \if :add_cmdb
 SQL
     sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/001_create_cmdb_schema.sql"
+    cat <<'SQL'
+\endif
+SELECT to_regprocedure('public.settings_grant_runtime()') IS NULL AS add_settings \gset
+\if :add_settings
+SQL
+    sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/003_create_settings_schema.sql"
     printf '%s\n' '\endif'
+    sed '/^BEGIN;$/d; /^COMMIT;$/d' "$root/osc_base/seeds/005_settings_seed.sql"
+    cat <<'SQL'
+SELECT to_regprocedure('public.settings_list_companies(uuid,uuid)') IS NULL AS add_settings_access \gset
+\if :add_settings_access
+SQL
+    sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/015_settings_runtime_access.sql"
+    cat <<'SQL'
+\endif
+SELECT to_regprocedure('public.settings_list_companies(uuid,uuid,boolean)') IS NULL AS add_settings_visibility \gset
+\if :add_settings_visibility
+SQL
+    sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/016_settings_company_visibility.sql"
+    printf '%s\n' '\endif'
+    sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/017_privileged_access_submodule_code.sql" \
+        "$migrations/018_asset_submodule_codes.sql"
 } | "${psql[@]}" --single-transaction --file=-
 
-printf 'PostGIS, skema RBAC dan CMDB, serta kode modul terbaru tersedia pada volume yang sama.\n'
+printf 'PostGIS, skema RBAC, CMDB dan Settings, serta kode modul terbaru tersedia pada volume yang sama.\n'

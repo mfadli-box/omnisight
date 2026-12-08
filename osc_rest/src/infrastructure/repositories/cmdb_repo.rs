@@ -72,15 +72,7 @@ impl CmdbRepository {
         if !matches!(action, Action::View) {
             lock_tenant_writes(&mut tx, actor.company_id).await?;
         }
-        if !permission(
-            &mut tx,
-            actor.user_id,
-            actor.company_id,
-            section.code(),
-            action,
-        )
-        .await?
-        {
+        if !permission(&mut tx, actor.user_id, actor.company_id, section, action).await? {
             return Err(RbacError::Forbidden);
         }
         Ok(tx)
@@ -187,7 +179,7 @@ impl CmdbStore for CmdbRepository {
             &mut tx,
             actor.user_id,
             actor.company_id,
-            Section::Stores.code(),
+            Section::Stores,
             Action::Create,
         )
         .await?;
@@ -195,7 +187,7 @@ impl CmdbStore for CmdbRepository {
             &mut tx,
             actor.user_id,
             actor.company_id,
-            Section::Stores.code(),
+            Section::Stores,
             Action::Update,
         )
         .await?;
@@ -203,7 +195,7 @@ impl CmdbStore for CmdbRepository {
             &mut tx,
             actor.user_id,
             actor.company_id,
-            Section::Stores.code(),
+            Section::Stores,
             Action::Export,
         )
         .await?;
@@ -211,7 +203,7 @@ impl CmdbStore for CmdbRepository {
             &mut tx,
             actor.user_id,
             actor.company_id,
-            Section::Digisign.code(),
+            Section::Digisign,
             Action::Export,
         )
         .await?;
@@ -238,7 +230,7 @@ impl CmdbStore for CmdbRepository {
             &mut tx,
             actor.user_id,
             actor.company_id,
-            Section::Digisign.code(),
+            Section::Digisign,
             Action::View,
         )
         .await?;
@@ -306,7 +298,7 @@ impl CmdbStore for CmdbRepository {
             &mut tx,
             actor.user_id,
             actor.company_id,
-            Section::Stores.code(),
+            Section::Stores,
             Action::View,
         )
         .await?;

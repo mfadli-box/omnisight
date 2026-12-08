@@ -29,4 +29,6 @@ GRANT INSERT, SELECT (id, company_id, agent_id, received_at, payload)
     ON public.trx_agent_telemetry TO omnisight_user;
 SELECT public.rbac_grant_runtime();
 SELECT public.cmdb_grant_runtime();
+SELECT public.settings_grant_runtime();
+GRANT EXECUTE ON FUNCTION public.settings_list_companies(uuid, uuid, boolean) TO omnisight_user;
 SQL

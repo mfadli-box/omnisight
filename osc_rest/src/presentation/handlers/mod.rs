@@ -1,5 +1,7 @@
+pub(crate) mod area;
 pub(crate) mod auth;
 pub(crate) mod cmdb;
+pub(crate) mod company;
 pub mod health;
 pub mod telemetry;
 

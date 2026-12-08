@@ -167,7 +167,7 @@ async fn cmdb_postgres_enforces_tenant_area_and_action_scope() {
     sqlx::query(
         "INSERT INTO public.trx_role_permission (role_id, sub_module_id, can_view)
         SELECT r.id, m.sub_module_id, true FROM public.dat_role r CROSS JOIN public.dat_sub_module m
-        WHERE r.company_id = $1 AND r.code = 'ROLE_COMPANY_ADMIN' AND m.sub_code = 'CMDB02'",
+        WHERE r.company_id = $1 AND r.code = 'ROLE_COMPANY_ADMIN' AND m.sub_code = 'AM05'",
     )
     .bind(WEST)
     .execute(&admin)
@@ -372,7 +372,7 @@ async fn cmdb_postgres_enforces_tenant_area_and_action_scope() {
 
     sqlx::query("UPDATE public.trx_role_permission p SET can_view = false, can_update = true
         FROM public.dat_role r, public.dat_sub_module m WHERE p.role_id = r.id AND p.sub_module_id = m.sub_module_id
-          AND r.company_id = $1 AND r.code = 'ROLE_COMPANY_ADMIN' AND m.sub_code = 'CMDB02'")
+          AND r.company_id = $1 AND r.code = 'ROLE_COMPANY_ADMIN' AND m.sub_code = 'AM05'")
         .bind(WEST).execute(&admin).await.unwrap();
     let redacted = request(
         &app,

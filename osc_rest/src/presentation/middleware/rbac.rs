@@ -23,6 +23,7 @@ pub(crate) struct PermissionCheck {
     pub service: Arc<RbacService>,
     pub section: Section,
     pub action: Action,
+    pub platform_only: bool,
 }
 
 pub(crate) async fn require_permission(
@@ -39,15 +40,18 @@ pub(crate) async fn require_permission(
     if session.company_id != company_id {
         return RbacError::Forbidden.into_response();
     }
+    if check.platform_only
+        && !matches!(
+            check.service.store.is_platform_admin(*session).await,
+            Ok(true)
+        )
+    {
+        return RbacError::Forbidden.into_response();
+    }
     match check
         .service
         .store
-        .has_permission(
-            session.user_id,
-            company_id,
-            check.section.code(),
-            check.action,
-        )
+        .has_permission(session.user_id, company_id, check.section, check.action)
         .await
     {
         Ok(true) => next.run(request).await,
