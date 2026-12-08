@@ -1,3 +1,4 @@
+pub mod entities;
 pub mod traits;
 
 use async_trait::async_trait;

@@ -15,3 +15,5 @@ pub fn method_label(method: &Method) -> &'static str {
         _ => "OTHER",
     }
 }
+
+pub(crate) mod rbac;

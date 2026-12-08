@@ -120,8 +120,8 @@ JOIN public.dat_company c ON c.code = assignment.company_code
 JOIN public.dat_role r ON r.company_id = c.id AND r.code = assignment.role_code
 ON CONFLICT (user_id, company_id, role_id) DO NOTHING;
 
-INSERT INTO public.trx_role_permission (role_id, permission_id)
-SELECT r.id, p.id
+CREATE TEMP TABLE seed_role_grants ON COMMIT DROP AS
+SELECT r.id AS role_id, p.id AS permission_id, s.id AS submodule_id
 FROM public.dat_role r
 JOIN public.dat_company c ON c.id = r.company_id
 CROSS JOIN seed_submodule seed
@@ -132,7 +132,20 @@ JOIN public.dat_permission p ON p.submodule_id = s.id
                    seed.code || '.DELETE', seed.code || '.EXPORT')
 WHERE c.code IN ('CORP-HQ', 'RETAIL-WEST')
 AND (r.code = 'ROLE_SUPER_ADMIN'
-    OR (c.code = 'RETAIL-WEST' AND r.code = 'ROLE_COMPANY_ADMIN'))
-ON CONFLICT (role_id, permission_id) DO NOTHING;
+    OR (c.code = 'RETAIL-WEST' AND r.code = 'ROLE_COMPANY_ADMIN'));
+
+DO $$
+BEGIN
+    IF to_regclass('public.trx_role_permission_legacy') IS NULL THEN
+        INSERT INTO public.trx_role_permission (role_id, permission_id)
+        SELECT role_id, permission_id FROM seed_role_grants
+        ON CONFLICT (role_id, permission_id) DO NOTHING;
+    ELSE
+        INSERT INTO public.trx_role_permission (role_id, sub_module_id, can_view, can_create, can_update, can_delete, can_export)
+        SELECT DISTINCT role_id, submodule_id, true, true, true, true, true FROM seed_role_grants
+        ON CONFLICT (role_id, sub_module_id) DO NOTHING;
+    END IF;
+END;
+$$;
 
 COMMIT;

@@ -45,7 +45,16 @@ SQL
     sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/006_agent_telemetry_ingest.sql"
     printf '%s\n' '\endif'
     sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/007_telemetry_read_grants.sql" \
-        "$migrations/008_privileged_access_module_code.sql"
+        "$migrations/008_privileged_access_module_code.sql" \
+        "$migrations/011_telemetry_module_code.sql"
+    cat <<'SQL'
+SELECT to_regclass('public.dat_sub_module') IS NULL AS add_rbac \gset
+\if :add_rbac
+SQL
+    sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/002_create_rbac_schema.sql"
+    printf '%s\n' '\endif'
+    sed '/^BEGIN;$/d; /^COMMIT;$/d' "$root/osc_base/seeds/002_rbac_seed.sql" \
+        "$migrations/010_rbac_runtime_access.sql"
 } | "${psql[@]}" --single-transaction --file=-
 
-printf 'PostGIS dan migrasi 004–008 tersedia pada volume yang sama.\n'
+printf 'PostGIS, skema RBAC, dan kode modul terbaru tersedia pada volume yang sama.\n'

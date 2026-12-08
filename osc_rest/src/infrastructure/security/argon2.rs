@@ -21,6 +21,20 @@ impl PasswordRecovery {
         }
     }
 
+    pub(super) async fn hash(&self, password: Zeroizing<String>) -> Result<String, Error> {
+        let permit = self
+            .slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Error::Unavailable)?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            hash_password(password.as_bytes())
+        })
+        .await
+        .map_err(|_| Error::Internal)?
+    }
+
     pub async fn verify(&self, hash: String, password: Zeroizing<String>) -> Result<bool, Error> {
         let permit = self
             .slots

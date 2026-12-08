@@ -101,6 +101,23 @@ impl Security for Crypto {
     }
 }
 
+#[async_trait]
+impl crate::application::rbac::RecoveryHasher for Crypto {
+    async fn hash_recovery(
+        &self,
+        password: Zeroizing<String>,
+    ) -> Result<String, crate::domain::entities::rbac::RbacError> {
+        use crate::domain::entities::rbac::RbacError;
+        self.passwords
+            .hash(password)
+            .await
+            .map_err(|error| match error {
+                Error::Unavailable => RbacError::Unavailable,
+                _ => RbacError::Internal,
+            })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

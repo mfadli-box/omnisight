@@ -3,17 +3,21 @@ use std::sync::Arc;
 use axum::{
     extract::DefaultBodyLimit,
     middleware,
-    routing::{get, post},
+    routing::{delete, get, post, put, MethodRouter},
     Extension, Json, Router,
 };
 
-use crate::application::AuthService;
+use crate::{
+    application::{rbac::RbacService, AuthService},
+    domain::entities::rbac::{Action, Section},
+};
 
 use super::{
-    handlers::{auth, telemetry},
+    handlers::{auth, role, telemetry, user},
     logout,
     middleware::{
         audit::audit_logging_middleware,
+        rbac::{require_permission, PermissionCheck},
         tenant::{tenant_middleware, TenantContext},
     },
     no_store, refresh, verify_mfa,
@@ -37,6 +41,74 @@ pub fn router(auth: Arc<AuthService>) -> Router {
     Router::new()
         .nest("/api/v1/auth", auth_routes)
         .nest("/api/v1/protected", protected)
+        .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(middleware::from_fn(no_store))
+        .with_state(auth)
+}
+
+pub fn rbac_router(auth: Arc<AuthService>, service: Arc<RbacService>) -> Router {
+    let guarded = |method: MethodRouter<Arc<AuthService>>, section, action| {
+        method.route_layer(middleware::from_fn_with_state(
+            PermissionCheck {
+                service: service.clone(),
+                section,
+                action,
+            },
+            require_permission,
+        ))
+    };
+    let routes = Router::new()
+        .route(
+            "/api/v1/users",
+            guarded(get(user::list), Section::Users, Action::View).merge(guarded(
+                post(user::create),
+                Section::Users,
+                Action::Create,
+            )),
+        )
+        .route(
+            "/api/v1/users/options",
+            guarded(get(user::options), Section::Users, Action::View),
+        )
+        .route(
+            "/api/v1/users/{id}",
+            guarded(put(user::update), Section::Users, Action::Update).merge(guarded(
+                delete(user::remove),
+                Section::Users,
+                Action::Delete,
+            )),
+        )
+        .route(
+            "/api/v1/roles",
+            guarded(get(role::list), Section::Roles, Action::View).merge(guarded(
+                post(role::create),
+                Section::Roles,
+                Action::Create,
+            )),
+        )
+        .route(
+            "/api/v1/roles/options",
+            guarded(get(role::options), Section::Roles, Action::View),
+        )
+        .route(
+            "/api/v1/roles/{id}",
+            guarded(put(role::update), Section::Roles, Action::Update).merge(guarded(
+                delete(role::remove),
+                Section::Roles,
+                Action::Delete,
+            )),
+        )
+        .route(
+            "/api/v1/roles/{id}/permissions",
+            guarded(get(role::permissions), Section::Roles, Action::View).merge(guarded(
+                put(role::replace_permissions),
+                Section::Roles,
+                Action::Update,
+            )),
+        );
+
+    with_protection(routes, auth.clone())
+        .layer(Extension(service))
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn(no_store))
         .with_state(auth)

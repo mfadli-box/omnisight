@@ -5,7 +5,7 @@ import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { ChevronDown, Columns3, Download } from "lucide-react";
 import { exportToCSV, exportToJSON, exportToXLSX } from "./exportUtils";
 
-export function DataTableToolbar<T>({ table, filename, search, onSearch, serverSide }: { table: Table<T>; filename: string; search: string; onSearch: (value: string) => void; serverSide: boolean }) {
+export function DataTableToolbar<T>({ table, filename, search, onSearch, serverSide, canExport }: { table: Table<T>; filename: string; search: string; onSearch: (value: string) => void; serverSide: boolean; canExport: boolean }) {
   const [input, setInput] = useState(search);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -35,10 +35,10 @@ export function DataTableToolbar<T>({ table, filename, search, onSearch, serverS
     <Dropdown.Root><Dropdown.Trigger className="table-action"><Columns3 size={16} /> Kolom <ChevronDown size={14} /></Dropdown.Trigger><Dropdown.Portal><Dropdown.Content className="header-menu" align="end" sideOffset={5}>
       {table.getAllLeafColumns().filter((column) => column.getCanHide()).map((column) => <Dropdown.CheckboxItem key={column.id} className="header-menu-item" checked={column.getIsVisible()} onCheckedChange={(visible) => column.toggleVisibility(visible)} onSelect={(event) => event.preventDefault()}><span aria-hidden="true">{column.getIsVisible() ? "✓" : "　"}</span>{typeof column.columnDef.header === "string" ? column.columnDef.header : column.id}</Dropdown.CheckboxItem>)}
     </Dropdown.Content></Dropdown.Portal></Dropdown.Root>
-    <Dropdown.Root><Dropdown.Trigger className="table-action"><Download size={16} /> Export Data <ChevronDown size={14} /></Dropdown.Trigger><Dropdown.Portal><Dropdown.Content className="header-menu" align="end" sideOffset={5}>
+    {canExport && <Dropdown.Root><Dropdown.Trigger className="table-action"><Download size={16} /> Export Data <ChevronDown size={14} /></Dropdown.Trigger><Dropdown.Portal><Dropdown.Content className="header-menu" align="end" sideOffset={5}>
       {(["csv", "json", "xlsx"] as const).map((format) => <Dropdown.Item key={format} className="header-menu-item" onSelect={() => { void exportData(format); }}>{format.toUpperCase()}</Dropdown.Item>)}
-    </Dropdown.Content></Dropdown.Portal></Dropdown.Root></div></div>
-    {serverSide && <p className="table-export-hint">Ekspor memuat baris pada halaman ini.</p>}
+    </Dropdown.Content></Dropdown.Portal></Dropdown.Root>}</div></div>
+    {serverSide && canExport && <p className="table-export-hint">Ekspor memuat baris pada halaman ini.</p>}
     {error && <div role="alert" className="error">{error}</div>}
   </>;
 }

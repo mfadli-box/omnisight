@@ -92,7 +92,7 @@ omnisight/
 
    Frontend menerbitkan port `36663` secara bawaan. Database dan REST dapat dijangkau dari `blackbox` dengan IP serta port kontainernya, masing-masing `5432` dan `8080`. Aplikasi mempertahankan volume `omnisight_xbase`.
 
-   Pilihan perusahaan pada `/login` berasal dari `OMNISIGHT_COMPANIES` di `.env`. Gunakan ID dan nama perusahaan dari tabel `dat_company`. Setelah memperbarui daftar, jalankan `docker compose up -d --no-build --no-deps osc_site` untuk memuatnya. Akun awal `superadmin` memerlukan HRIS yang aktif atau kata sandi pemulihan yang ditetapkan operator.
+   Pilihan perusahaan pada `/login` berasal dari `OMNISIGHT_COMPANIES` di `.env`. Gunakan ID dan nama perusahaan dari tabel `dat_company`. Setelah memperbarui daftar, jalankan `docker compose up -d --no-build --no-deps osc_site` untuk memuatnya. Akun awal `superadmin` memerlukan HRIS yang aktif atau kata sandi pemulihan yang ditetapkan operator. Saat `osc_base` berjalan, gunakan `./osc_base/scripts/reset_superadmin.sh` untuk mengatur kata sandi pemulihan secara interaktif dan mencabut sesi lama akun tersebut.
 
    ```bash
    ./scripts/deploy.sh

@@ -11,17 +11,20 @@ use axum::{
 };
 use axum_server::tls_rustls::RustlsConfig;
 use osc_rest::{
-    application::{use_cases::ingest_telemetry::IngestTelemetryUseCase, AuthService},
+    application::{
+        rbac::RbacService, use_cases::ingest_telemetry::IngestTelemetryUseCase, AuthService,
+    },
     config::{self, Config},
     infrastructure::{
         database, hris_client::HrisClientImpl, postgres::PgAuthRepository,
-        postgres_telemetry::PgTelemetryRepository, security::Crypto,
+        postgres_telemetry::PgTelemetryRepository, repositories::rbac_repo::RbacRepository,
+        security::Crypto,
     },
     presentation::{
         self,
         handlers::{health, telemetry},
         middleware::method_label,
-        router::{telemetry_metrics_router, telemetry_router},
+        router::{rbac_router, telemetry_metrics_router, telemetry_router},
     },
 };
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
@@ -85,9 +88,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         hris: Arc::new(HrisClientImpl::new(hris_allowed_hosts)),
         audit: repo.clone(),
         sessions: repo,
-        security,
+        security: security.clone(),
     });
     let app = presentation::router(auth.clone())
+        .merge(rbac_router(
+            auth.clone(),
+            Arc::new(RbacService {
+                store: Arc::new(RbacRepository(pool.clone())),
+                passwords: security,
+            }),
+        ))
         .merge(telemetry_metrics_router(
             auth,
             Arc::new(PgTelemetryRepository(pool.clone())),
@@ -96,7 +106,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(
             CorsLayer::new()
                 .allow_origin(cors_allowed_origins)
-                .allow_methods([Method::GET, Method::POST])
+                .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
                 .allow_headers([
                     header::AUTHORIZATION,
                     header::CONTENT_TYPE,
@@ -147,3 +157,6 @@ mod tenant_middleware_tests;
 
 #[cfg(test)]
 mod ingest_telemetry_tests;
+
+#[cfg(test)]
+mod rbac_tests;

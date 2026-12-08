@@ -1,0 +1,195 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import type { ColumnDef, PaginationState, SortingState } from "@tanstack/react-table";
+import * as Dropdown from "@radix-ui/react-dropdown-menu";
+import { Check, Ellipsis, KeyRound, Pencil, Plus, Power, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { DataTable } from "@/components/ui/data-table/DataTable";
+import { SearchableCombobox, type Option } from "@/components/ui/searchable-combobox";
+import { apiClient } from "@/lib/api-client";
+import {
+  statusLabels, userError, userOptionsSchema, userPageSchema, userStatusSchema,
+  type UserOptions, type UserPage, type UserRecord, type UserStatus,
+} from "@/lib/validations/user";
+import { useCompanyStore } from "@/store/useCompanyStore";
+import { UserFormDialog, type UserDialog } from "./UserFormDialog";
+import styles from "./users.module.css";
+
+type Load<T> = { key: string; value: T } | { key: string; error: string };
+const dateFormat = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" });
+const statusColor = { ACTIVE: styles.active, INACTIVE: styles.inactive, SUSPENDED: styles.suspended };
+const sortable = { enableMultiSort: false, enableColumnFilter: false };
+const displayOnly = { enableSorting: false, enableColumnFilter: false };
+const ignore = () => {};
+
+function Directory({ company }: { company: Option }) {
+  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 });
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [search, setSearch] = useState("");
+  const [role, setRole] = useState("");
+  const [status, setStatus] = useState<UserStatus | "">("");
+  const [refresh, setRefresh] = useState(0);
+  const [response, setResponse] = useState<Load<UserPage>>();
+  const [optionResponse, setOptionResponse] = useState<Load<UserOptions>>();
+  const [dialog, setDialog] = useState<UserDialog | null>(null);
+  const [toast, setToast] = useState("");
+  const order = sorting[0];
+  const params = new URLSearchParams({
+    page: String(pagination.pageIndex + 1),
+    page_size: String(pagination.pageSize),
+  });
+  if (search.trim()) params.set("q", search.trim());
+  if (role) params.set("role_id", role);
+  if (status) params.set("status", status);
+  if (order) {
+    params.set("sort", order.id);
+    params.set("desc", String(order.desc));
+  }
+  const path = `users?${params}`;
+  const requestKey = `${refresh}:${path}`;
+  const optionsKey = String(refresh);
+
+  useEffect(() => {
+    const request = new AbortController();
+    apiClient<unknown>(path, { signal: request.signal, headers: { "X-Company-ID": company.id } })
+      .then((data) => userPageSchema.parse(data))
+      .then((value) => {
+        if (request.signal.aborted) return;
+        const lastPageIndex = Math.max(0, Math.ceil(value.total / value.page_size) - 1);
+        if (value.page - 1 > lastPageIndex) {
+          setPagination({ pageIndex: lastPageIndex, pageSize: value.page_size });
+          return;
+        }
+        setResponse({ key: requestKey, value });
+      })
+      .catch((error: unknown) => {
+        if (!request.signal.aborted) setResponse({ key: requestKey, error: userError(error) });
+      });
+    return () => request.abort();
+  }, [company.id, path, requestKey]);
+
+  useEffect(() => {
+    const request = new AbortController();
+    apiClient<unknown>("users/options", { signal: request.signal, headers: { "X-Company-ID": company.id } })
+      .then((data) => userOptionsSchema.parse(data))
+      .then((value) => {
+        if (!request.signal.aborted) setOptionResponse({ key: optionsKey, value });
+      })
+      .catch((error: unknown) => {
+        if (!request.signal.aborted) setOptionResponse({ key: optionsKey, error: userError(error) });
+      });
+    return () => request.abort();
+  }, [company.id, optionsKey]);
+
+  const page = response?.key === requestKey && "value" in response ? response.value : undefined;
+  const options = optionResponse?.key === optionsKey && "value" in optionResponse ? optionResponse.value : undefined;
+  const error = (response?.key === requestKey && "error" in response ? response.error : "") ||
+    (optionResponse?.key === optionsKey && "error" in optionResponse ? optionResponse.error : "");
+  const columns = useMemo<ColumnDef<UserRecord>[]>(() => {
+    const roleLabels = new Map(options?.roles.map((item) => [item.role_id, item.role_name]));
+    const areas = new Map(options?.areas.map((item) => [item.id, item.name]));
+    const placement = (user: UserRecord) => !user.primary_company_id ? "—" : [
+      company.name,
+      user.primary_area_id ? areas.get(user.primary_area_id) : undefined,
+    ].filter(Boolean).join(" · ");
+
+    const result: ColumnDef<UserRecord>[] = [
+      { accessorKey: "username", header: "Username", ...sortable,
+        cell: ({ row }) => <strong>{row.original.username}</strong> },
+      { id: "full_name", header: "Nama dan email", ...sortable,
+        accessorFn: (user) => [user.full_name, user.email].filter(Boolean).join(" · "),
+        cell: ({ row }) => <div className={styles.person}>
+          <span>{row.original.full_name}</span>{row.original.email && <small>{row.original.email}</small>}
+        </div> },
+      { id: "placement", header: "Penempatan utama", accessorFn: placement, ...displayOnly },
+      { id: "status", header: "Status", accessorFn: (user) => statusLabels[user.status], ...sortable,
+        cell: ({ row }) => <Badge className={statusColor[row.original.status]}>{statusLabels[row.original.status]}</Badge> },
+      { id: "created_at", header: "Tanggal dibuat", ...sortable,
+        accessorFn: (user) => dateFormat.format(new Date(user.created_at)) },
+      { id: "roles", header: "Akses role", ...displayOnly,
+        accessorFn: (user) => user.role_assignments.map((entry) => roleLabels.get(entry.role_id) ?? "Role terdaftar").join(", ") || "—" },
+    ];
+    if (options?.can_update) result.push({
+      id: "actions", header: "Tindakan", ...displayOnly, enableHiding: false,
+      cell: ({ row }) => <Dropdown.Root>
+        <Dropdown.Trigger asChild>
+          <button className={styles.icon} aria-label={`Tindakan untuk ${row.original.username}`}><Ellipsis size={18} /></button>
+        </Dropdown.Trigger>
+        <Dropdown.Portal><Dropdown.Content className="header-menu" align="end" sideOffset={5}>
+          <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "edit", user: row.original })}>
+            <Pencil size={16} aria-hidden="true" /> Edit pengguna
+          </Dropdown.Item>
+          <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "password", user: row.original })}>
+            <KeyRound size={16} aria-hidden="true" /> Reset kata sandi lokal
+          </Dropdown.Item>
+          <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "status", user: row.original })}>
+            <Power size={16} aria-hidden="true" /> {row.original.status === "ACTIVE" ? "Nonaktifkan" : "Aktifkan"}
+          </Dropdown.Item>
+        </Dropdown.Content></Dropdown.Portal>
+      </Dropdown.Root>,
+    });
+    return result;
+  }, [company.name, options]);
+
+  function firstPage() {
+    setPagination((current) => ({ ...current, pageIndex: 0 }));
+  }
+
+  return <section className={styles.directory} aria-labelledby="users-title">
+    <div className={styles.heading}>
+      <div><h1 id="users-title">Manajemen pengguna</h1><p>{company.name}</p></div>
+      {options?.can_create && <button className={styles.primary} onClick={() => setDialog({ kind: "create" })}>
+        <Plus size={18} aria-hidden="true" /> Tambah pengguna
+      </button>}
+    </div>
+    <div className={styles.tableCard}>
+      {error ? <div className={styles.loadState}>
+        <p role="alert">{error}</p>
+        <button className={styles.secondary} onClick={() => setRefresh((value) => value + 1)}>Coba lagi</button>
+      </div> : <>
+        <div className={styles.filters}>
+          <label className={styles.field}>Status pengguna
+            <select value={status} onChange={(event) => {
+              setStatus(userStatusSchema.safeParse(event.target.value).data ?? ""); firstPage();
+            }}>
+              <option value="">Semua status</option>
+              {Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
+          <SearchableCombobox label="Filter role" value={role} options={(options?.roles ?? []).map((entry) =>
+            ({ id: entry.role_id, name: `${entry.role_name} · ${entry.role_code}` }))}
+            disabled={!options} onChange={(id) => { setRole(id); firstPage(); }} />
+        </div>
+        {(!page || !options) && <p className={styles.progress} role="status">Memuat daftar pengguna…</p>}
+        <div className={styles.results} aria-busy={!page || !options}>
+          <DataTable columns={columns} data={page && options ? page.items : []} filename="pengguna"
+            canExport={!!page && options?.can_export === true} emptyMessage={!page || !options ? "Memuat data…" : "Belum ada pengguna yang cocok."}
+            server={{
+              rowCount: page?.total ?? 0, pagination, onPaginationChange: setPagination,
+              sorting, onSortingChange: (update) => {
+                setSorting((current) => typeof update === "function" ? update(current) : update);
+                firstPage();
+              },
+              globalFilter: search, onGlobalFilterChange: setSearch,
+              columnFilters: [], onColumnFiltersChange: ignore,
+            }} />
+        </div>
+      </>}
+    </div>
+    {dialog && options && <UserFormDialog dialog={dialog} company={company} options={options}
+      onClose={() => setDialog(null)} onSaved={(message) => {
+        setDialog(null); setToast(message); setRefresh((value) => value + 1);
+      }} />}
+    {toast && <div className={styles.toast}><Check size={18} aria-hidden="true" /><p role="status">{toast}</p>
+      <button className={styles.icon} aria-label="Tutup notifikasi" onClick={() => setToast("")}><X size={16} /></button></div>}
+  </section>;
+}
+
+export function UserTable({ company }: { company: Option }) {
+  const activeCompany = useCompanyStore((state) => state.currentCompanyId);
+  if (activeCompany !== company.id) {
+    return <p role="status" className={styles.loadState}>Menyiapkan sesi perusahaan…</p>;
+  }
+  return <Directory key={company.id} company={company} />;
+}

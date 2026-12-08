@@ -16,4 +16,6 @@
 !internal/**
 !migrations/
 !migrations/*.sql
+!seeds/
+!seeds/002_rbac_seed.sql
 !900-runtime-role.sh
