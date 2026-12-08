@@ -181,7 +181,7 @@ fn validate_addresses(addresses: &[SocketAddr]) -> Result<(), HrisError> {
     Ok(())
 }
 
-fn public_address(address: IpAddr) -> bool {
+pub(super) fn public_address(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(ip) => {
             let [a, b, c, _] = ip.octets();

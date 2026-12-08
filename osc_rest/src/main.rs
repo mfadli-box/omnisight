@@ -14,7 +14,11 @@ use osc_rest::{
     application::{
         rbac::RbacService,
         use_cases::{
-            cmdb::CmdbService, ingest_telemetry::IngestTelemetryUseCase, settings::SettingsService,
+            cmdb::CmdbService,
+            ingest_telemetry::IngestTelemetryUseCase,
+            mcp::McpService,
+            nginx::{NginxController, NginxService},
+            settings::SettingsService,
         },
         AuthService,
     },
@@ -22,19 +26,23 @@ use osc_rest::{
     infrastructure::{
         database,
         hris_client::HrisClientImpl,
+        mcp_client::HttpMcp,
+        nginx_controller::LocalNginx,
         postgres::PgAuthRepository,
         postgres_telemetry::PgTelemetryRepository,
         repositories::{
-            cmdb_repo::CmdbRepository, rbac_repo::RbacRepository, settings_repo::SettingsRepository,
+            cmdb_repo::CmdbRepository, mcp_repo::McpRepository, nginx_repo::NginxRepository,
+            rbac_repo::RbacRepository, settings_repo::SettingsRepository,
         },
-        security::Crypto,
+        security::{mcp::McpCipher, Crypto},
     },
     presentation::{
         self,
         handlers::{health, telemetry},
         middleware::method_label,
         router::{
-            cmdb_router, rbac_router, settings_router, telemetry_metrics_router, telemetry_router,
+            cmdb_router, mcp_router, nginx_router, rbac_router, settings_router,
+            telemetry_metrics_router, telemetry_router,
         },
     },
 };
@@ -63,6 +71,18 @@ async fn probe_health() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn load_nginx() -> io::Result<Option<LocalNginx>> {
+    let Some(path) = env::var_os("NGINX_MANAGER_CONFIG_FILE") else {
+        return Ok(None);
+    };
+    let data = std::fs::read(path)?;
+    let config = serde_json::from_slice(&data)
+        .map_err(|_| io::Error::other("invalid NM01 configuration"))?;
+    LocalNginx::new(config)
+        .map(Some)
+        .map_err(|_| io::Error::other("invalid NM01 configuration"))
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if env::args().nth(1).as_deref() == Some("healthcheck") {
@@ -74,6 +94,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
         .init();
+    let nginx = load_nginx()?;
+    if env::args().nth(1).as_deref() == Some("nginx-renew") {
+        return nginx
+            .ok_or_else(|| io::Error::other("NM01 configuration is required"))?
+            .renew()
+            .await
+            .map_err(|error| io::Error::other(format!("NM01 renewal failed: {error:?}")).into());
+    }
 
     let Config {
         bind_address,
@@ -83,6 +111,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         hris_allowed_hosts,
         cors_allowed_origins,
         telemetry,
+        mcp_key,
+        mcp_approved_connectors,
         ..
     } = Config::load()?;
 
@@ -90,6 +120,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Crypto::new(&jwt_secret, &mfa_key).map_err(|_| io::Error::other("invalid key length"))?,
     );
     drop((jwt_secret, mfa_key));
+    let secrets = McpCipher::new(mcp_key.as_ref().map(|key| key.as_slice()))
+        .map_err(|_| io::Error::other("invalid MCP key"))?;
+    drop(mcp_key);
+    let transport = HttpMcp::new(mcp_approved_connectors)
+        .map_err(|_| io::Error::other("invalid MCP approved connector"))?;
     let pool = database::connect(&db_config).await?;
     drop(db_config);
 
@@ -107,6 +142,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let app = presentation::router(auth.clone())
         .merge(rbac_router(auth.clone(), rbac.clone()))
+        .merge(nginx_router(
+            auth.clone(),
+            rbac.clone(),
+            Arc::new(NginxService {
+                store: Box::new(NginxRepository(pool.clone())),
+                controller: nginx
+                    .map(|controller| Box::new(controller) as Box<dyn NginxController>),
+            }),
+        ))
+        .merge(mcp_router(
+            auth.clone(),
+            rbac.clone(),
+            Arc::new(McpService {
+                store: Arc::new(McpRepository(pool.clone())),
+                secrets: Arc::new(secrets),
+                transport: Arc::new(transport),
+            }),
+        ))
         .merge(settings_router(
             auth.clone(),
             rbac.clone(),
@@ -188,3 +241,9 @@ mod cmdb_tests;
 
 #[cfg(test)]
 mod settings_tests;
+
+#[cfg(test)]
+mod mcp_tests;
+
+#[cfg(test)]
+mod nginx_tests;

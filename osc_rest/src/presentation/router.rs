@@ -10,14 +10,16 @@ use axum::{
 use crate::{
     application::{
         rbac::RbacService,
-        use_cases::{cmdb::CmdbService, settings::SettingsService},
+        use_cases::{
+            cmdb::CmdbService, mcp::McpService, nginx::NginxService, settings::SettingsService,
+        },
         AuthService,
     },
     domain::entities::rbac::{Action, Section},
 };
 
 use super::{
-    handlers::{area, auth, cmdb, company, role, telemetry, user},
+    handlers::{area, auth, cmdb, company, mcp, nginx, role, telemetry, user},
     logout,
     middleware::{
         audit::{audit_logging_middleware, MetadataOnly},
@@ -124,6 +126,82 @@ fn guard_permission(
         },
         require_permission,
     ))
+}
+
+pub fn nginx_router(
+    auth: Arc<AuthService>,
+    rbac: Arc<RbacService>,
+    service: Arc<NginxService>,
+) -> Router {
+    let section = Section::ReverseProxy;
+    let guard = |method, action| guard_permission(&rbac, method, section, action);
+    let global = |method: MethodRouter<Arc<AuthService>>| {
+        method.route_layer(middleware::from_fn_with_state(
+            PermissionCheck {
+                service: rbac.clone(),
+                section,
+                action: Action::Update,
+                platform_only: true,
+            },
+            require_permission,
+        ))
+    };
+    let routes = Router::new()
+        .route(
+            "/api/v1/gateway/nginx/hosts",
+            guard(get(nginx::list), Action::View).merge(guard(post(nginx::create), Action::Create)),
+        )
+        .route(
+            "/api/v1/gateway/nginx/hosts/{id}",
+            guard(put(nginx::update), Action::Update)
+                .merge(guard(delete(nginx::delete), Action::Delete)),
+        )
+        .route(
+            "/api/v1/gateway/nginx/hosts/{id}/ssl",
+            guard(post(nginx::ssl), Action::Update),
+        )
+        .route(
+            "/api/v1/gateway/nginx/test-config",
+            global(post(nginx::test_config)),
+        )
+        .route("/api/v1/gateway/nginx/reload", global(post(nginx::reload)));
+    with_protection(routes, auth.clone())
+        .layer(Extension(service))
+        .layer(Extension(MetadataOnly))
+        .layer(DefaultBodyLimit::max(40 * 1024))
+        .layer(middleware::from_fn(no_store))
+        .with_state(auth)
+}
+
+pub fn mcp_router(
+    auth: Arc<AuthService>,
+    rbac: Arc<RbacService>,
+    service: Arc<McpService>,
+) -> Router {
+    let guard = |method, action| guard_permission(&rbac, method, Section::Gateway, action);
+    let routes = Router::new()
+        .route(
+            "/api/v1/gateway/mcp/tools",
+            guard(get(mcp::list), Action::View).merge(guard(post(mcp::register), Action::Create)),
+        )
+        .route(
+            "/api/v1/gateway/mcp/tools/{id}",
+            guard(put(mcp::update), Action::Update),
+        )
+        .route(
+            "/api/v1/gateway/mcp/tools/{id}/invoke",
+            guard(post(mcp::invoke), Action::Update),
+        )
+        .route(
+            "/api/v1/gateway/mcp/logs",
+            guard(get(mcp::logs), Action::View),
+        );
+    with_protection(routes, auth.clone())
+        .layer(Extension(service))
+        .layer(Extension(MetadataOnly))
+        .layer(DefaultBodyLimit::max(8 * 1024))
+        .layer(middleware::from_fn(no_store))
+        .with_state(auth)
 }
 
 pub fn settings_router(

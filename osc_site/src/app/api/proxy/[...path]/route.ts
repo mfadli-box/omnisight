@@ -25,6 +25,10 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
     session = result.session;
     await writeSession(session);
   }
+  // NM01 validates and reloads synchronously. Certbot alone can run for 180 seconds.
+  const nginxMutation = !["GET", "HEAD"].includes(request.method) && path[0] === "gateway" && path[1] === "nginx";
+  const ssl = nginxMutation && request.method === "POST" && path.length === 5 && path[2] === "hosts" && path[4] === "ssl";
+  const timeout = AbortSignal.timeout(ssl ? 240_000 : nginxMutation ? 75_000 : 10_000);
   try {
     const url = new URL(`${baseUrl()}/api/v1/${path.map(encodeURIComponent).join("/")}`);
     url.search = request.nextUrl.search;
@@ -33,12 +37,14 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
     if (contentType) headers.set("Content-Type", contentType);
     const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer();
     if (body && body.byteLength > 1024 * 1024) return error("body_too_large", 413);
-    const upstream = await fetch(url, { method: request.method, headers, body, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000) });
+    const upstream = await fetch(url, { method: request.method, headers, body, redirect: "error", cache: "no-store", signal: timeout });
     if (upstream.status === 401 || upstream.status === 403) return error(upstream.status === 401 ? "authentication_failed" : "company_access_denied", upstream.status);
     if (upstream.status === 204 || request.method === "HEAD") return new NextResponse(null, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
     if (!upstream.headers.get("content-type")?.toLowerCase().includes("application/json")) return error("invalid_response", 502);
     return NextResponse.json(sanitize(await upstream.json()), { status: upstream.status, headers: { "Cache-Control": "no-store" } });
-  } catch { return error("service_unavailable", 503); }
+  } catch {
+    return nginxMutation && timeout.aborted ? error("upstream_timeout", 504) : error("service_unavailable", 503);
+  }
 }
 export const GET = proxy;
 export const HEAD = proxy;

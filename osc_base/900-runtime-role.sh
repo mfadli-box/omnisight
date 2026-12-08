@@ -31,4 +31,9 @@ SELECT public.rbac_grant_runtime();
 SELECT public.cmdb_grant_runtime();
 SELECT public.settings_grant_runtime();
 GRANT EXECUTE ON FUNCTION public.settings_list_companies(uuid, uuid, boolean) TO omnisight_user;
+GRANT SELECT, INSERT ON public.mcp_tools, public.mcp_invocation_logs TO omnisight_user;
+GRANT UPDATE (api_key_encrypted, is_active, rate_limit_per_min, lease_id, lease_until,
+    circuit_open_until, consecutive_failures) ON public.mcp_tools TO omnisight_user;
+GRANT UPDATE (response_status, duration_ms) ON public.mcp_invocation_logs TO omnisight_user;
+SELECT public.nginx_grant_runtime();
 SQL

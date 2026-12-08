@@ -1,6 +1,7 @@
 pub mod argon2;
 pub mod hmac;
 pub mod jwt;
+pub mod mcp;
 
 use ::hmac::{Hmac, Mac};
 use aes_gcm::{

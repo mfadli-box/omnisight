@@ -44,6 +44,8 @@ impl Action {
 
 #[derive(Clone, Copy)]
 pub enum Section {
+    Gateway,
+    ReverseProxy,
     Settings,
     Users,
     Roles,
@@ -56,6 +58,8 @@ pub enum Section {
 impl Section {
     pub fn code(self) -> &'static str {
         match self {
+            Self::Gateway => "GW01",
+            Self::ReverseProxy => "NM01",
             Self::Settings => "SM00",
             Self::Users => "SM01",
             Self::Roles => "SM02",

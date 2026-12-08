@@ -82,6 +82,18 @@ SQL
     printf '%s\n' '\endif'
     sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/017_privileged_access_submodule_code.sql" \
         "$migrations/018_asset_submodule_codes.sql"
+    cat <<'SQL'
+SELECT to_regclass('public.mcp_tools') IS NULL AS add_mcp \gset
+\if :add_mcp
+SQL
+    sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/019_mcp_gateway_registry.sql"
+    cat <<'SQL'
+\endif
+SELECT to_regclass('public.dat_nginx_hosts') IS NULL AS add_nginx \gset
+\if :add_nginx
+SQL
+    sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/020_nginx_manager.sql"
+    printf '%s\n' '\endif'
 } | "${psql[@]}" --single-transaction --file=-
 
 printf 'PostGIS, skema RBAC, CMDB dan Settings, serta kode modul terbaru tersedia pada volume yang sama.\n'

@@ -2,6 +2,7 @@ use std::{env, fs, io, net::SocketAddr, path::PathBuf};
 
 use axum::http::HeaderValue;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use uuid::Uuid;
 use zeroize::Zeroizing;
 
 pub struct Config {
@@ -13,6 +14,8 @@ pub struct Config {
     pub cors_allowed_origins: Vec<HeaderValue>,
     pub rustfs_storage_path: Option<PathBuf>,
     pub telemetry: Option<TelemetryConfig>,
+    pub mcp_key: Option<Zeroizing<Vec<u8>>>,
+    pub mcp_approved_connectors: Vec<(Uuid, String)>,
 }
 
 pub enum DatabaseConfig {
@@ -42,6 +45,22 @@ impl Config {
 
         let jwt_secret = decode_key(&jwt_secret, "JWT_SECRET", 32..)?;
         let mfa_key = decode_key(&mfa_key, "MFA_ENCRYPTION_KEY", 32..=32)?;
+        let mcp_key = match explicit_secret("MCP_ENCRYPTION_KEY")? {
+            Some(value) => Some(value),
+            None => default_secret("/run/secrets/mcp_key", "MCP_ENCRYPTION_KEY")?,
+        }
+        .map(|value| decode_key(&value, "MCP_ENCRYPTION_KEY", 32..=32))
+        .transpose()?;
+        let mcp_approved_connectors = optional("MCP_APPROVED_CONNECTORS")?
+            .map(|value| {
+                serde_json::from_str(&value).map_err(|_| {
+                    io::Error::other(
+                        "MCP_APPROVED_CONNECTORS requires JSON pairs of company UUID and endpoint",
+                    )
+                })
+            })
+            .transpose()?
+            .unwrap_or_default();
 
         Ok(Self {
             bind_address: http_bind()?,
@@ -60,6 +79,8 @@ impl Config {
                 .filter(|path| !path.trim().is_empty())
                 .map(PathBuf::from),
             telemetry: load_telemetry()?,
+            mcp_key,
+            mcp_approved_connectors,
         })
     }
 }
