@@ -28,7 +28,7 @@ migrations=$root/osc_base/migrations
 {
     printf '%s\n' "SET LOCAL lock_timeout = '5s';" "SET LOCAL statement_timeout = '90s';" \
         'CREATE EXTENSION IF NOT EXISTS postgis;'
-    # Psql membungkus keempat migrasi dalam satu transaksi.
+    # Psql membungkus seluruh migrasi berikut dalam satu transaksi.
     sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/004_auth_role_claims.sql" \
         "$migrations/005_log_activity_audit_payload.sql"
     cat <<'SQL'
@@ -44,7 +44,8 @@ SELECT to_regclass('public.dat_agent') IS NULL AS add_telemetry \gset
 SQL
     sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/006_agent_telemetry_ingest.sql"
     printf '%s\n' '\endif'
-    sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/007_telemetry_read_grants.sql"
+    sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/007_telemetry_read_grants.sql" \
+        "$migrations/008_privileged_access_module_code.sql"
 } | "${psql[@]}" --single-transaction --file=-
 
-printf 'PostGIS dan migrasi 004–007 tersedia pada volume yang sama.\n'
+printf 'PostGIS dan migrasi 004–008 tersedia pada volume yang sama.\n'

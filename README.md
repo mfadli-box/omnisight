@@ -99,7 +99,7 @@ omnisight/
    ./scripts/healthcheck.sh
    ```
 
-   Jika volume sudah berisi skema sebelum migrasi 004–007, jalankan upgrade sekali memakai image PostGIS dan arsip backup baru. Siapkan `BACKUP_PASSPHRASE_FILE` yang hanya dapat dibaca operator.
+   Jika volume masih mengacu pada skema awal, jalankan upgrade migrasi 004–008 memakai image PostGIS dan arsip backup baru. Siapkan `BACKUP_PASSPHRASE_FILE` yang hanya dapat dibaca operator.
 
    ```bash
    docker compose up -d --build osc_base

@@ -13,7 +13,7 @@ const modules = [
   { name: "CMDB", icon: Database },
   { name: "Ticketing", icon: Ticket },
   { name: "Security", icon: Shield },
-  { name: "PAM", icon: KeyRound },
+  { name: "PM", icon: KeyRound },
 ];
 
 type Props = { collapsed?: boolean; onToggle?: () => void; onNavigate?: () => void };

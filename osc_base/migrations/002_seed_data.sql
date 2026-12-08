@@ -15,6 +15,9 @@ FROM (VALUES
 JOIN public.dat_company c ON c.code = area.company_code
 ON CONFLICT (company_id, code) DO NOTHING;
 
+-- Saat seed dijalankan ulang pada skema lama, pertahankan ID modul yang sama.
+UPDATE public.dat_module SET code = 'PM' WHERE code = 'PAM';
+
 INSERT INTO public.dat_module (code, name) VALUES
     ('SM', 'System Management'),
     ('GW', 'Gateway Service'),
@@ -24,7 +27,7 @@ INSERT INTO public.dat_module (code, name) VALUES
     ('AM', 'Asset & CMDB System'),
     ('TC', 'Ticketing & Service Desk'),
     ('SC', 'Security & SIEM'),
-    ('PAM', 'Privileged Access')
+    ('PM', 'Privileged Access')
 ON CONFLICT (code) DO NOTHING;
 
 CREATE TEMP TABLE seed_submodule (module_code text, code text, name text) ON COMMIT DROP;
@@ -44,7 +47,7 @@ INSERT INTO seed_submodule VALUES
     ('AM', 'AM03', 'Hardware Lifecycle'),
     ('TC', 'TC01', 'ITIL Service Desk'),
     ('SC', 'SC01', 'Threat Detection SIEM'),
-    ('PAM', 'PAM01', 'Bastion Host PAM');
+    ('PM', 'PAM01', 'Bastion Host PAM');
 
 INSERT INTO public.dat_submodule (module_id, code, name)
 SELECT m.id, s.code, s.name
