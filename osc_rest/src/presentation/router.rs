@@ -8,15 +8,15 @@ use axum::{
 };
 
 use crate::{
-    application::{rbac::RbacService, AuthService},
+    application::{rbac::RbacService, use_cases::cmdb::CmdbService, AuthService},
     domain::entities::rbac::{Action, Section},
 };
 
 use super::{
-    handlers::{auth, role, telemetry, user},
+    handlers::{auth, cmdb, role, telemetry, user},
     logout,
     middleware::{
-        audit::audit_logging_middleware,
+        audit::{audit_logging_middleware, MetadataOnly},
         rbac::{require_permission, PermissionCheck},
         tenant::{tenant_middleware, TenantContext},
     },
@@ -47,16 +47,7 @@ pub fn router(auth: Arc<AuthService>) -> Router {
 }
 
 pub fn rbac_router(auth: Arc<AuthService>, service: Arc<RbacService>) -> Router {
-    let guarded = |method: MethodRouter<Arc<AuthService>>, section, action| {
-        method.route_layer(middleware::from_fn_with_state(
-            PermissionCheck {
-                service: service.clone(),
-                section,
-                action,
-            },
-            require_permission,
-        ))
-    };
+    let guarded = |method, section, action| guard_permission(&service, method, section, action);
     let routes = Router::new()
         .route(
             "/api/v1/users",
@@ -109,6 +100,66 @@ pub fn rbac_router(auth: Arc<AuthService>, service: Arc<RbacService>) -> Router 
 
     with_protection(routes, auth.clone())
         .layer(Extension(service))
+        .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(middleware::from_fn(no_store))
+        .with_state(auth)
+}
+
+fn guard_permission(
+    service: &Arc<RbacService>,
+    method: MethodRouter<Arc<AuthService>>,
+    section: Section,
+    action: Action,
+) -> MethodRouter<Arc<AuthService>> {
+    method.route_layer(middleware::from_fn_with_state(
+        PermissionCheck {
+            service: service.clone(),
+            section,
+            action,
+        },
+        require_permission,
+    ))
+}
+
+pub fn cmdb_router(
+    auth: Arc<AuthService>,
+    rbac: Arc<RbacService>,
+    service: Arc<CmdbService>,
+) -> Router {
+    let guarded = |method, section, action| guard_permission(&rbac, method, section, action);
+    let routes = Router::new()
+        .route(
+            "/api/v1/cmdb/stores",
+            guarded(get(cmdb::list_stores), Section::Stores, Action::View).merge(guarded(
+                post(cmdb::create_store),
+                Section::Stores,
+                Action::Create,
+            )),
+        )
+        .route(
+            "/api/v1/cmdb/stores/options",
+            guarded(get(cmdb::store_options), Section::Stores, Action::View),
+        )
+        .route(
+            "/api/v1/cmdb/stores/{code}",
+            guarded(get(cmdb::store_details), Section::Stores, Action::View).merge(guarded(
+                put(cmdb::update_store),
+                Section::Stores,
+                Action::Update,
+            )),
+        )
+        .route(
+            "/api/v1/cmdb/servers",
+            guarded(get(cmdb::list_servers), Section::Servers, Action::View),
+        )
+        .route(
+            "/api/v1/cmdb/ipam",
+            guarded(get(cmdb::list_subnets), Section::Ipam, Action::View),
+        );
+
+    with_protection(routes, auth.clone())
+        .layer(Extension(service))
+        .layer(Extension(MetadataOnly))
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn(no_store))
         .with_state(auth)

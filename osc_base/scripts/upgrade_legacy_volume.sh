@@ -55,6 +55,12 @@ SQL
     printf '%s\n' '\endif'
     sed '/^BEGIN;$/d; /^COMMIT;$/d' "$root/osc_base/seeds/002_rbac_seed.sql" \
         "$migrations/010_rbac_runtime_access.sql"
+    cat <<'SQL'
+SELECT to_regprocedure('public.cmdb_grant_runtime()') IS NULL AS add_cmdb \gset
+\if :add_cmdb
+SQL
+    sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/001_create_cmdb_schema.sql"
+    printf '%s\n' '\endif'
 } | "${psql[@]}" --single-transaction --file=-
 
-printf 'PostGIS, skema RBAC, dan kode modul terbaru tersedia pada volume yang sama.\n'
+printf 'PostGIS, skema RBAC dan CMDB, serta kode modul terbaru tersedia pada volume yang sama.\n'

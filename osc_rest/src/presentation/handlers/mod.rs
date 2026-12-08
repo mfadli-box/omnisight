@@ -1,4 +1,5 @@
 pub(crate) mod auth;
+pub(crate) mod cmdb;
 pub mod health;
 pub mod telemetry;
 

@@ -12,19 +12,24 @@ use axum::{
 use axum_server::tls_rustls::RustlsConfig;
 use osc_rest::{
     application::{
-        rbac::RbacService, use_cases::ingest_telemetry::IngestTelemetryUseCase, AuthService,
+        rbac::RbacService,
+        use_cases::{cmdb::CmdbService, ingest_telemetry::IngestTelemetryUseCase},
+        AuthService,
     },
     config::{self, Config},
     infrastructure::{
-        database, hris_client::HrisClientImpl, postgres::PgAuthRepository,
-        postgres_telemetry::PgTelemetryRepository, repositories::rbac_repo::RbacRepository,
+        database,
+        hris_client::HrisClientImpl,
+        postgres::PgAuthRepository,
+        postgres_telemetry::PgTelemetryRepository,
+        repositories::{cmdb_repo::CmdbRepository, rbac_repo::RbacRepository},
         security::Crypto,
     },
     presentation::{
         self,
         handlers::{health, telemetry},
         middleware::method_label,
-        router::{rbac_router, telemetry_metrics_router, telemetry_router},
+        router::{cmdb_router, rbac_router, telemetry_metrics_router, telemetry_router},
     },
 };
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
@@ -90,13 +95,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         sessions: repo,
         security: security.clone(),
     });
+    let rbac = Arc::new(RbacService {
+        store: Arc::new(RbacRepository(pool.clone())),
+        passwords: security,
+    });
     let app = presentation::router(auth.clone())
-        .merge(rbac_router(
+        .merge(rbac_router(auth.clone(), rbac.clone()))
+        .merge(cmdb_router(
             auth.clone(),
-            Arc::new(RbacService {
-                store: Arc::new(RbacRepository(pool.clone())),
-                passwords: security,
-            }),
+            rbac,
+            Arc::new(CmdbService(Arc::new(CmdbRepository(pool.clone())))),
         ))
         .merge(telemetry_metrics_router(
             auth,
@@ -160,3 +168,6 @@ mod ingest_telemetry_tests;
 
 #[cfg(test)]
 mod rbac_tests;
+
+#[cfg(test)]
+mod cmdb_tests;

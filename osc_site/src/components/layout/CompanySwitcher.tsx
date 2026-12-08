@@ -31,7 +31,8 @@ export function CompanySwitcher() {
             if (company.id !== current) {
               setCompanyId(company.id);
               const search = new URLSearchParams({ company: company.id });
-              if (pathname === "/telemetry" || pathname === "/settings/users" || pathname === "/settings/roles") search.set("next", pathname);
+              if (pathname === "/cmdb/stores" || pathname.startsWith("/cmdb/stores/")) search.set("next", "/cmdb/stores");
+              else if (pathname === "/telemetry" || pathname === "/settings/users" || pathname === "/settings/roles") search.set("next", pathname);
               router.push(`/login?${search}`);
             }
           }}><span>{company.name}</span>{company.id === current && <Check size={16} aria-label="Dipilih" />}</Command.Item>)}

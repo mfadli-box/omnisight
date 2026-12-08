@@ -26,7 +26,7 @@ const COMPANY: Uuid = Uuid::from_u128(0x11111111_1111_1111_1111_111111111111);
 const OTHER: Uuid = Uuid::from_u128(0x22222222_2222_2222_2222_222222222222);
 const ADMIN: Uuid = Uuid::from_u128(0x90000000_0000_4000_8000_000000000001);
 
-async fn token(admin: &PgPool, crypto: &Crypto, company: Uuid, user: Uuid) -> String {
+pub(super) async fn token(admin: &PgPool, crypto: &Crypto, company: Uuid, user: Uuid) -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -60,7 +60,7 @@ async fn token(admin: &PgPool, crypto: &Crypto, company: Uuid, user: Uuid) -> St
         .unwrap()
 }
 
-async fn request(
+pub(super) async fn request(
     app: &Router,
     method: Method,
     path: &str,

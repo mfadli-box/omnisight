@@ -22,6 +22,9 @@ use super::{method_label, tenant::TenantContext};
 
 const BODY_LIMIT: usize = 16 * 1024;
 
+#[derive(Clone)]
+pub(crate) struct MetadataOnly;
+
 pub async fn audit_logging_middleware(
     State(auth): State<Arc<AuthService>>,
     request: Request,
@@ -38,7 +41,8 @@ pub async fn audit_logging_middleware(
         .unwrap_or("protected")
         .to_owned();
 
-    let (request_json, response) = if is_json(request.headers()) {
+    let capture_body = request.extensions().get::<MetadataOnly>().is_none();
+    let (request_json, response) = if capture_body && is_json(request.headers()) {
         let (parts, body) = request.into_parts();
         match to_bytes(body, BODY_LIMIT).await {
             Ok(bytes) => {
@@ -70,7 +74,11 @@ pub async fn audit_logging_middleware(
         (Value::Null, next.run(request).await)
     };
 
-    let (response, response_json) = capture_response(response).await;
+    let (response, response_json) = if capture_body {
+        capture_response(response).await
+    } else {
+        (response, Value::Null)
+    };
     let correlation_id = Uuid::new_v4();
     let event = ActivityAudit {
         user_id: context.user_id,

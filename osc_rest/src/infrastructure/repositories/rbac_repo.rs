@@ -143,13 +143,7 @@ impl RbacRepository {
     ) -> Result<Transaction<'_, Postgres>, RbacError> {
         let mut tx = self.scoped(actor.company_id).await?;
         // Serialize tenant writes so delegation checks see the latest matrix and assignments.
-        sqlx::query(
-            "SELECT pg_advisory_xact_lock(hashtextextended('omnisight.rbac:' || $1::text, 0))",
-        )
-        .bind(actor.company_id.to_string())
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        lock_tenant_writes(&mut tx, actor.company_id).await?;
         if !permission(
             &mut tx,
             actor.user_id,
@@ -165,7 +159,19 @@ impl RbacRepository {
     }
 }
 
-async fn permission(
+pub(super) async fn lock_tenant_writes(
+    db: &mut PgConnection,
+    company: Uuid,
+) -> Result<(), RbacError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('omnisight.rbac:' || $1::text, 0))")
+        .bind(company.to_string())
+        .execute(db)
+        .await
+        .map_err(db_error)?;
+    Ok(())
+}
+
+pub(super) async fn permission(
     db: &mut PgConnection,
     user: Uuid,
     company: Uuid,

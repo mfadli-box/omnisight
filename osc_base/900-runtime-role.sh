@@ -28,4 +28,5 @@ GRANT SELECT (agent_id, company_id, status, last_seen_at), UPDATE (status, last_
 GRANT INSERT, SELECT (id, company_id, agent_id, received_at, payload)
     ON public.trx_agent_telemetry TO omnisight_user;
 SELECT public.rbac_grant_runtime();
+SELECT public.cmdb_grant_runtime();
 SQL

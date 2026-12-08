@@ -46,6 +46,10 @@ impl Action {
 pub enum Section {
     Users,
     Roles,
+    Servers,
+    Stores,
+    Ipam,
+    Digisign,
 }
 
 impl Section {
@@ -53,6 +57,10 @@ impl Section {
         match self {
             Self::Users => "SM01",
             Self::Roles => "SM02",
+            Self::Servers => "CMDB01",
+            Self::Stores => "CMDB02",
+            Self::Ipam => "CMDB03",
+            Self::Digisign => "CMDB04",
         }
     }
 }
@@ -96,7 +104,7 @@ pub struct CreateUserRequest {
     pub role_assignments: Vec<RoleAssignment>,
 }
 
-fn nullable<'de, D, T>(input: D) -> Result<Option<Option<T>>, D::Error>
+pub(super) fn nullable<'de, D, T>(input: D) -> Result<Option<Option<T>>, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de>,

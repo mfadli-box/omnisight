@@ -13,9 +13,9 @@ import { FallbackNoticeBanner } from "./FallbackNoticeBanner";
 type AuthResponse = { status?: string; fallback_notice?: boolean; mfa_required?: boolean };
 type Mode = "login" | "recovery" | "mfa" | "complete";
 
-export function LoginForm({ companies, initialCompany = "", destination = "/dashboard" }: { companies: Option[]; initialCompany?: string; destination?: "/dashboard" | "/telemetry" | "/settings/users" | "/settings/roles" }) {
+export function LoginForm({ companies, initialCompany = "", destination = "/dashboard" }: { companies: Option[]; initialCompany?: string; destination?: "/dashboard" | "/telemetry" | "/settings/users" | "/settings/roles" | "/cmdb/stores" }) {
   const router = useRouter();
-  const destinationLabel = destination === "/settings/roles" ? "peran dan izin" : destination === "/settings/users" ? "manajemen pengguna" : destination === "/telemetry" ? "telemetri" : "dashboard";
+  const destinationLabel = destination === "/cmdb/stores" ? "aset toko" : destination === "/settings/roles" ? "peran dan izin" : destination === "/settings/users" ? "manajemen pengguna" : destination === "/telemetry" ? "telemetri" : "dashboard";
   const setCompany = useCompanyStore((state) => state.setCompanyId);
   const [mode, setMode] = useState<Mode>("login");
   const [notice, setNotice] = useState(false);
