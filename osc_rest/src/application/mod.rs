@@ -213,6 +213,7 @@ impl MfaVerifyUseCase<'_> {
             .tenant_claims(company, &input.challenge_token, TokenKind::Mfa)
             .await?;
         let session = claims.session();
+        use_cases::audit::identify(session.company_id, Some(session.user_id));
         let secret = auth
             .users
             .claim_mfa_attempt(session)
@@ -246,6 +247,7 @@ impl RefreshTokenUseCase<'_> {
             .tenant_claims(company, &input.refresh_token, TokenKind::Refresh)
             .await?;
         let session = claims.session();
+        use_cases::audit::identify(session.company_id, Some(session.user_id));
         let next = Uuid::new_v4();
         let response = auth
             .tokens(session, next, claims.exp, now()?, claims.recovery)

@@ -13,7 +13,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
-    application::use_cases::nginx::NginxService,
+    application::use_cases::{audit::propagate_capture, nginx::NginxService},
     domain::{entities::nginx::*, AuthSession},
     presentation::auth_input,
 };
@@ -38,7 +38,9 @@ async fn finish_change<T: Send + 'static>(
     task: impl Future<Output = Result<T, NginxError>> + Send + 'static,
 ) -> Result<T, NginxError> {
     // Keep ownership of the rollout and rollback if the HTTP client disconnects.
-    tokio::spawn(task).await.map_err(|_| NginxError::Internal)?
+    tokio::spawn(propagate_capture(task))
+        .await
+        .map_err(|_| NginxError::Internal)?
 }
 
 pub(crate) async fn list(

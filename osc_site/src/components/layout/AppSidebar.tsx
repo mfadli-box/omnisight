@@ -9,6 +9,7 @@ const modules = [
   { name: "Area", icon: MapPin, href: "/settings/areas" },
   { name: "User & RBAC", icon: Users, href: "/settings/users" },
   { name: "Peran & Izin", icon: ClipboardCheck, href: "/settings/roles" },
+  { name: "Audit Trail", icon: ClipboardCheck, href: "/settings/audit-trail" },
   { name: "Gateway", icon: Waypoints, href: "/gateway/mcp" },
   { name: "Nginx Reverse Proxy", icon: Network, href: "/gateway/nginx" },
   { name: "Container", icon: Boxes },

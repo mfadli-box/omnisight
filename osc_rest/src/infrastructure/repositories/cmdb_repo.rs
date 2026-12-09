@@ -3,6 +3,7 @@ use sqlx::{types::Json, PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
+    application::use_cases::audit::{is_capturing, record_change},
     application::use_cases::cmdb::CmdbStore,
     domain::{
         entities::{
@@ -97,10 +98,12 @@ async fn read_store(
     db: &mut PgConnection,
     company: Uuid,
     code: &str,
+    lock: bool,
 ) -> Result<StoreDTO, RbacError> {
+    let lock = if lock { "FOR UPDATE OF s" } else { "" };
     let Json(store) = sqlx::query_scalar(&format!(
         "SELECT to_jsonb(item) FROM (
-        SELECT {STORE_COLUMNS} {STORE_FROM} WHERE s.company_id = $1 AND s.store_code = $2
+        SELECT {STORE_COLUMNS} {STORE_FROM} WHERE s.company_id = $1 AND s.store_code = $2 {lock}
     ) item"
     ))
     .bind(company)
@@ -265,8 +268,11 @@ impl CmdbStore for CmdbRepository {
             .bind(actor.company_id).bind(input.area_id).bind(&input.store_code).bind(input.store_name)
             .bind(input.ip_address.map(|ip| ip.to_string())).bind(input.phone_type).bind(input.phone_number)
             .bind(input.phone_imei).bind(input.status.as_str()).execute(&mut *tx).await.map_err(db_error)?;
-        let store = read_store(&mut tx, actor.company_id, &input.store_code).await?;
+        let store = read_store(&mut tx, actor.company_id, &input.store_code, false).await?;
         tx.commit().await.map_err(db_error)?;
+        if is_capturing() {
+            record_change(&store.store_code, None, Some(audit_store(&store)));
+        }
         Ok(store)
     }
 
@@ -280,6 +286,13 @@ impl CmdbStore for CmdbRepository {
         if let Some(area) = input.area_id {
             allow_area(&mut tx, actor.company_id, area).await?;
         }
+        let before = if is_capturing() {
+            Some(audit_store(
+                &read_store(&mut tx, actor.company_id, code, true).await?,
+            ))
+        } else {
+            None
+        };
         let updated = sqlx::query("UPDATE public.dat_store SET
             area_id = COALESCE(($3->>'area_id')::uuid, area_id),
             store_name = COALESCE($3->>'store_name', store_name),
@@ -302,13 +315,16 @@ impl CmdbStore for CmdbRepository {
             Action::View,
         )
         .await?;
-        let store = if can_view {
-            Some(read_store(&mut tx, actor.company_id, code).await?)
+        let store = if can_view || before.is_some() {
+            Some(read_store(&mut tx, actor.company_id, code, false).await?)
         } else {
             None
         };
         tx.commit().await.map_err(db_error)?;
-        Ok(store)
+        if let Some(prior) = before {
+            record_change(code, Some(prior), store.as_ref().map(audit_store));
+        }
+        Ok(store.filter(|_| can_view))
     }
 
     async fn list_servers(&self, actor: AuthSession) -> Result<Vec<ServerDTO>, RbacError> {
@@ -464,4 +480,13 @@ impl CmdbRepository {
         }
         tx.commit().await.map_err(db_error)
     }
+}
+
+fn audit_store(store: &StoreDTO) -> serde_json::Value {
+    serde_json::json!({
+        "area_id": store.area_id,
+        "store_name": store.store_name,
+        "ip_address": store.ip_address,
+        "status": store.status,
+    })
 }

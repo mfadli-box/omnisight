@@ -4,6 +4,7 @@ use sqlx::{types::Json, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
+    application::use_cases::audit::{is_capturing, record_change},
     application::use_cases::settings::SettingsStore,
     domain::{
         entities::{
@@ -25,6 +26,14 @@ const AREA_FILTER: &str = "FROM public.dat_area WHERE company_id = $1
     AND ($3::text IS NULL OR strpos(lower(area_code), lower($3)) > 0 OR strpos(lower(area_name), lower($3)) > 0)
     AND ($4::text IS NULL OR strpos(lower(area_code), lower($4)) > 0)
     AND ($5::text IS NULL OR strpos(lower(area_name), lower($5)) > 0)";
+
+fn audit_company(row: &CompanyDTO) -> serde_json::Value {
+    serde_json::json!({"company_code": row.company_code, "company_name": row.company_name, "is_active": row.is_active})
+}
+
+fn audit_area(row: &AreaDTO) -> serde_json::Value {
+    serde_json::json!({"area_code": row.area_code, "area_name": row.area_name, "is_active": row.is_active})
+}
 
 fn db_error(error: sqlx::Error) -> RbacError {
     if let Some(data) = error.as_database_error() {
@@ -82,7 +91,16 @@ impl SettingsRepository {
         input: T,
     ) -> Result<CompanyDTO, RbacError> {
         let mut tx = self.scoped(actor, action).await?;
-        let Json(company) = sqlx::query_scalar(
+        let before = if is_capturing() && target == Some(actor.company_id) {
+            sqlx::query_scalar::<_, Json<CompanyDTO>>(
+                "SELECT to_jsonb(item) FROM (SELECT company_id, company_code, company_name, hris_link, is_active, created_at, updated_at FROM public.dat_company WHERE company_id = $1) item",
+            )
+            .bind(actor.company_id).fetch_optional(&mut *tx).await.map_err(db_error)?
+            .map(|Json(item)| audit_company(&item))
+        } else {
+            None
+        };
+        let Json(company): Json<CompanyDTO> = sqlx::query_scalar(
             "SELECT to_jsonb(item) FROM public.settings_write_company($1,$2,$3,$4) item",
         )
         .bind(actor.user_id)
@@ -94,6 +112,9 @@ impl SettingsRepository {
         .map_err(db_error)?
         .ok_or(RbacError::NotFound)?;
         tx.commit().await.map_err(db_error)?;
+        if before.is_some() {
+            record_change(company.company_id, before, Some(audit_company(&company)));
+        }
         Ok(company)
     }
 
@@ -241,7 +262,7 @@ impl SettingsStore for SettingsRepository {
         input: CreateAreaRequest,
     ) -> Result<AreaDTO, RbacError> {
         let mut tx = self.scoped(actor, Action::Create).await?;
-        let Json(area) = sqlx::query_scalar(&format!(
+        let Json(area): Json<AreaDTO> = sqlx::query_scalar(&format!(
             "WITH item AS (
             INSERT INTO public.dat_area (company_id,code,name,is_active) VALUES ($1,$2,$3,$4)
             RETURNING {AREA_FIELDS}) SELECT to_jsonb(item) FROM item"
@@ -254,6 +275,9 @@ impl SettingsStore for SettingsRepository {
         .await
         .map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
+        if is_capturing() {
+            record_change(area.area_id, None, Some(audit_area(&area)));
+        }
         Ok(area)
     }
 
@@ -264,13 +288,32 @@ impl SettingsStore for SettingsRepository {
         input: UpdateAreaRequest,
     ) -> Result<AreaDTO, RbacError> {
         let mut tx = self.scoped(actor, Action::Update).await?;
-        let Json(area) = sqlx::query_scalar(&format!("WITH item AS (
+        let before = if is_capturing() {
+            sqlx::query_scalar::<_, Json<AreaDTO>>(&format!(
+                "SELECT to_jsonb(item) FROM (
+                    SELECT {AREA_FIELDS} FROM public.dat_area
+                    WHERE company_id = $1 AND area_id = $2 FOR UPDATE
+                ) item",
+            ))
+            .bind(actor.company_id)
+            .bind(target)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_error)?
+            .map(|Json(item)| audit_area(&item))
+        } else {
+            None
+        };
+        let Json(area): Json<AreaDTO> = sqlx::query_scalar(&format!("WITH item AS (
             UPDATE public.dat_area SET code = COALESCE($3,area_code), name = COALESCE($4,area_name),
                 is_active = COALESCE($5,is_active)
             WHERE company_id = $1 AND area_id = $2 RETURNING {AREA_FIELDS}) SELECT to_jsonb(item) FROM item"))
             .bind(actor.company_id).bind(target).bind(input.area_code).bind(input.area_name).bind(input.is_active)
             .fetch_optional(&mut *tx).await.map_err(db_error)?.ok_or(RbacError::NotFound)?;
         tx.commit().await.map_err(db_error)?;
+        if before.is_some() {
+            record_change(target, before, Some(audit_area(&area)));
+        }
         Ok(area)
     }
 }

@@ -11,7 +11,8 @@ use crate::{
     application::{
         rbac::RbacService,
         use_cases::{
-            cmdb::CmdbService, mcp::McpService, nginx::NginxService, settings::SettingsService,
+            audit::AuditService, cmdb::CmdbService, mcp::McpService, nginx::NginxService,
+            settings::SettingsService,
         },
         AuthService,
     },
@@ -19,7 +20,7 @@ use crate::{
 };
 
 use super::{
-    handlers::{area, auth, cmdb, company, mcp, nginx, role, telemetry, user},
+    handlers::{area, audit, auth, cmdb, company, mcp, nginx, role, telemetry, user},
     logout,
     middleware::{
         audit::{audit_logging_middleware, MetadataOnly},
@@ -126,6 +127,29 @@ fn guard_permission(
         },
         require_permission,
     ))
+}
+
+pub fn audit_router(
+    auth: Arc<AuthService>,
+    rbac: Arc<RbacService>,
+    service: Arc<AuditService>,
+) -> Router {
+    Router::new()
+        .route(
+            "/api/v1/audit-trail",
+            guard_permission(&rbac, get(audit::list), Section::AuditTrail, Action::View),
+        )
+        .route(
+            "/api/v1/audit-trail/{id}",
+            guard_permission(&rbac, get(audit::detail), Section::AuditTrail, Action::View),
+        )
+        .route_layer(middleware::from_fn_with_state(
+            auth.clone(),
+            tenant_middleware,
+        ))
+        .layer(Extension(service))
+        .layer(middleware::from_fn(no_store))
+        .with_state(auth)
 }
 
 pub fn nginx_router(

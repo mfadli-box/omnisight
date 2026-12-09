@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::{
     application::AuthService,
     domain::{ActivityAudit, Error},
-    infrastructure::logging::redaction::redact_json,
+    infrastructure::{logging::redaction::redact_json, middleware::audit::AuditQueue},
     presentation::ApiError,
 };
 
@@ -41,6 +41,7 @@ pub async fn audit_logging_middleware(
         .unwrap_or("protected")
         .to_owned();
 
+    let queue = request.extensions().get::<AuditQueue>().cloned();
     let capture_body = request.extensions().get::<MetadataOnly>().is_none();
     let (request_json, response) = if capture_body && is_json(request.headers()) {
         let (parts, body) = request.into_parts();
@@ -93,7 +94,9 @@ pub async fn audit_logging_middleware(
         }),
     };
 
-    if !matches!(
+    if let Some(queue) = queue {
+        queue.activity(auth.audit.clone(), event);
+    } else if !matches!(
         tokio::time::timeout(Duration::from_secs(2), auth.audit.activity(event)).await,
         Ok(Ok(()))
     ) {

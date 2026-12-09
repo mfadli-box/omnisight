@@ -9,7 +9,11 @@ use axum::{
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::{application::AuthService, domain::Error, presentation::ApiError};
+use crate::{
+    application::{use_cases::audit::identify, AuthService},
+    domain::Error,
+    presentation::ApiError,
+};
 
 #[derive(Clone, Serialize)]
 pub struct TenantContext {
@@ -61,6 +65,7 @@ pub async fn tenant_middleware(
         Err(error) => return ApiError(error).into_response(),
     };
 
+    identify(session.company_id, Some(session.user_id));
     request.extensions_mut().insert(TenantContext {
         user_id: session.user_id,
         company_id: session.company_id,

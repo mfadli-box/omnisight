@@ -1,4 +1,5 @@
 pub(crate) mod area;
+pub(crate) mod audit;
 pub(crate) mod auth;
 pub(crate) mod cmdb;
 pub(crate) mod company;

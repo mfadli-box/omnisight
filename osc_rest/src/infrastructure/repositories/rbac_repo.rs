@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::{
     application::rbac::{NewUser, RbacStore},
+    application::use_cases::audit::{is_capturing, record_change},
     domain::{entities::rbac::*, AuthSession},
 };
 
@@ -97,6 +98,41 @@ fn user_dto(row: UserRow, company_id: Uuid) -> UserDTO {
             })
             .collect(),
     }
+}
+
+fn audit_user(user: &UserDTO) -> Value {
+    serde_json::json!({
+        "status": user.status,
+        "is_hris_user": user.is_hris_user,
+        "mfa_enabled": user.mfa_enabled,
+        "primary_company_id": user.primary_company_id,
+        "primary_area_id": user.primary_area_id,
+        "role_assignments": user.role_assignments,
+    })
+}
+
+fn audit_role(role: &RoleDTO) -> Value {
+    serde_json::json!({"role_code": role.role_code, "role_name": role.role_name})
+}
+
+async fn audit_role_before(
+    db: &mut PgConnection,
+    company: Uuid,
+    target: Uuid,
+) -> Result<Option<Value>, RbacError> {
+    if !is_capturing() {
+        return Ok(None);
+    }
+    let role = sqlx::query_as::<_, RoleRow>(
+        "SELECT id, company_id, code, name, description FROM public.dat_role
+         WHERE company_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(company)
+    .bind(target)
+    .fetch_optional(db)
+    .await
+    .map_err(db_error)?;
+    Ok(role.map(|row| audit_role(&role_dto(row))))
 }
 
 fn role_dto((role_id, company_id, role_code, role_name, description): RoleRow) -> RoleDTO {
@@ -331,8 +367,14 @@ async fn set_roles(
     Ok(())
 }
 
-async fn read_user(db: &mut PgConnection, company: Uuid, user: Uuid) -> Result<UserDTO, RbacError> {
-    let row = sqlx::query_as::<_, UserRow>(&format!("{USER_SELECT}{USER_FILTER}"))
+async fn read_user(
+    db: &mut PgConnection,
+    company: Uuid,
+    user: Uuid,
+    lock: bool,
+) -> Result<UserDTO, RbacError> {
+    let lock = if lock { " FOR UPDATE OF u" } else { "" };
+    let row = sqlx::query_as::<_, UserRow>(&format!("{USER_SELECT}{USER_FILTER}{lock}"))
         .bind(company)
         .bind(user)
         .bind(Option::<String>::None)
@@ -549,8 +591,11 @@ impl RbacStore for RbacRepository {
         .await
         .map_err(db_error)?;
         set_roles(&mut tx, actor, id, &user.roles, &ceiling).await?;
-        let result = read_user(&mut tx, actor.company_id, id).await?;
+        let result = read_user(&mut tx, actor.company_id, id, false).await?;
         tx.commit().await.map_err(db_error)?;
+        if is_capturing() {
+            record_change(id, None, Some(audit_user(&result)));
+        }
         Ok(result)
     }
 
@@ -569,6 +614,13 @@ impl RbacStore for RbacRepository {
             &ceiling,
             user_permissions(&mut tx, actor.company_id, target).await?,
         )?;
+        let before = if is_capturing() {
+            Some(audit_user(
+                &read_user(&mut tx, actor.company_id, target, true).await?,
+            ))
+        } else {
+            None
+        };
         if profile.as_object().is_some_and(|fields| !fields.is_empty()) {
             sqlx::query("SELECT public.rbac_update_user_profile($1, $2::text::jsonb)")
                 .bind(target)
@@ -580,8 +632,11 @@ impl RbacStore for RbacRepository {
         if let Some(roles) = roles {
             set_roles(&mut tx, actor, target, &roles, &ceiling).await?;
         }
-        let result = read_user(&mut tx, actor.company_id, target).await?;
+        let result = read_user(&mut tx, actor.company_id, target, false).await?;
         tx.commit().await.map_err(db_error)?;
+        if before.is_some() {
+            record_change(target, before, Some(audit_user(&result)));
+        }
         Ok(result)
     }
 
@@ -594,6 +649,13 @@ impl RbacStore for RbacRepository {
             &ceiling,
             user_permissions(&mut tx, actor.company_id, target).await?,
         )?;
+        let before = if is_capturing() {
+            Some(audit_user(
+                &read_user(&mut tx, actor.company_id, target, true).await?,
+            ))
+        } else {
+            None
+        };
         sqlx::query(
             "DELETE FROM public.trx_user_company_access WHERE company_id = $1 AND user_id = $2",
         )
@@ -602,7 +664,11 @@ impl RbacStore for RbacRepository {
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
-        tx.commit().await.map_err(db_error)
+        tx.commit().await.map_err(db_error)?;
+        if before.is_some() {
+            record_change(target, before, None);
+        }
+        Ok(())
     }
 
     async fn list_roles(&self, company: Uuid) -> Result<Vec<RoleDTO>, RbacError> {
@@ -673,7 +739,11 @@ impl RbacStore for RbacRepository {
         ).bind(actor.company_id).bind(role.role_code).bind(role.role_name).bind(role.description)
          .fetch_optional(&mut *tx).await.map_err(db_error)?.ok_or(RbacError::Conflict)?;
         tx.commit().await.map_err(db_error)?;
-        Ok(role_dto(role))
+        let role = role_dto(role);
+        if is_capturing() {
+            record_change(role.role_id, None, Some(audit_role(&role)));
+        }
+        Ok(role)
     }
 
     async fn update_role(
@@ -684,6 +754,7 @@ impl RbacStore for RbacRepository {
     ) -> Result<RoleDTO, RbacError> {
         let mut tx = self.writable(actor, Section::Roles, Action::Update).await?;
         editable_role(&mut tx, actor, target).await?;
+        let before = audit_role_before(&mut tx, actor.company_id, target).await?;
         let updated = sqlx::query_as::<_, RoleRow>(
             "UPDATE public.dat_role SET code = $3, name = $4, description = $5
              WHERE id = $1 AND company_id = $2
@@ -692,12 +763,17 @@ impl RbacStore for RbacRepository {
         ).bind(target).bind(actor.company_id).bind(role.role_code).bind(role.role_name).bind(role.description)
          .fetch_optional(&mut *tx).await.map_err(db_error)?.ok_or(RbacError::Conflict)?;
         tx.commit().await.map_err(db_error)?;
-        Ok(role_dto(updated))
+        let updated = role_dto(updated);
+        if before.is_some() {
+            record_change(target, before, Some(audit_role(&updated)));
+        }
+        Ok(updated)
     }
 
     async fn remove_role(&self, actor: AuthSession, target: Uuid) -> Result<(), RbacError> {
         let mut tx = self.writable(actor, Section::Roles, Action::Delete).await?;
         editable_role(&mut tx, actor, target).await?;
+        let before = audit_role_before(&mut tx, actor.company_id, target).await?;
         sqlx::query("DELETE FROM public.dat_role WHERE id = $1 AND company_id = $2")
             .bind(target)
             .bind(actor.company_id)
@@ -715,7 +791,11 @@ impl RbacStore for RbacRepository {
                     db_error(error)
                 }
             })?;
-        tx.commit().await.map_err(db_error)
+        tx.commit().await.map_err(db_error)?;
+        if before.is_some() {
+            record_change(target, before, None);
+        }
+        Ok(())
     }
 
     async fn permissions(
@@ -742,6 +822,11 @@ impl RbacStore for RbacRepository {
             &ceiling,
             matrix.iter().map(|row| (row.sub_module_id, row.bits())),
         )?;
+        let before = if is_capturing() {
+            Some(serde_json::json!({"permissions": read_matrix(&mut tx, role).await?}))
+        } else {
+            None
+        };
         sqlx::query("DELETE FROM public.trx_role_permission WHERE role_id = $1")
             .bind(role)
             .execute(&mut *tx)
@@ -756,6 +841,13 @@ impl RbacStore for RbacRepository {
          .execute(&mut *tx).await.map_err(db_error)?;
         let saved = read_matrix(&mut tx, role).await?;
         tx.commit().await.map_err(db_error)?;
+        if before.is_some() {
+            record_change(
+                role,
+                before,
+                Some(serde_json::json!({"permissions": saved})),
+            );
+        }
         Ok(saved)
     }
 }

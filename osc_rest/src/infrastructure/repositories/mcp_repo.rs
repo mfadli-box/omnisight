@@ -4,6 +4,7 @@ use sqlx::{types::Json, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
+    application::use_cases::audit::{is_capturing, record_change},
     application::use_cases::mcp::{Invocation, McpStore, NewTool, HEALTH_TOOL},
     domain::{
         entities::{
@@ -140,7 +141,7 @@ impl McpStore for McpRepository {
 
     async fn register(&self, actor: AuthSession, tool: NewTool) -> Result<McpToolDTO, McpError> {
         let mut tx = self.scoped(actor, Some(Action::Create)).await?;
-        let Json(record) = sqlx::query_scalar(&format!(
+        let Json(record): Json<McpToolDTO> = sqlx::query_scalar(&format!(
             "WITH item AS (
                 INSERT INTO public.mcp_tools (tool_id, company_id, tool_name, endpoint_url, auth_type, api_key_encrypted, rate_limit_per_min)
                 VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING {TOOLS}
@@ -149,6 +150,9 @@ impl McpStore for McpRepository {
             .bind(tool.auth_type.as_str()).bind(tool.credential).bind(tool.rate_limit)
             .fetch_one(&mut *tx).await.map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
+        if is_capturing() {
+            record_change(record.tool_id, None, Some(audit_tool(&record)));
+        }
         Ok(record)
     }
 
@@ -161,7 +165,21 @@ impl McpStore for McpRepository {
         credential: Option<Vec<u8>>,
     ) -> Result<McpToolDTO, McpError> {
         let mut tx = self.scoped(actor, Some(Action::Update)).await?;
-        let Json(record) = sqlx::query_scalar(&format!(
+        let before = if is_capturing() {
+            sqlx::query_scalar::<_, Json<McpToolDTO>>(&format!(
+                "SELECT to_jsonb(item) FROM (SELECT {TOOLS} FROM public.mcp_tools
+                   WHERE company_id = $1 AND tool_id = $2 FOR UPDATE) item",
+            ))
+            .bind(actor.company_id)
+            .bind(tool)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_error)?
+            .map(|Json(item)| audit_tool(&item))
+        } else {
+            None
+        };
+        let Json(record): Json<McpToolDTO> = sqlx::query_scalar(&format!(
             "WITH item AS (
                 UPDATE public.mcp_tools SET is_active = COALESCE($3, is_active),
                     rate_limit_per_min = COALESCE($4, rate_limit_per_min),
@@ -179,6 +197,9 @@ impl McpStore for McpRepository {
         .map_err(db_error)?
         .ok_or(McpError::NotFound)?;
         tx.commit().await.map_err(db_error)?;
+        if before.is_some() {
+            record_change(tool, before, Some(audit_tool(&record)));
+        }
         Ok(record)
     }
 
@@ -253,4 +274,13 @@ impl McpStore for McpRepository {
         }
         tx.commit().await.map_err(db_error)
     }
+}
+
+fn audit_tool(tool: &McpToolDTO) -> serde_json::Value {
+    serde_json::json!({
+        "tool_name": tool.tool_name,
+        "auth_type": tool.auth_type,
+        "is_active": tool.is_active,
+        "rate_limit_per_min": tool.rate_limit_per_min,
+    })
 }

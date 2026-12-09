@@ -1,4 +1,6 @@
 use uuid::Uuid;
+
+use super::audit::identify;
 use zeroize::Zeroizing;
 
 use crate::{
@@ -44,6 +46,7 @@ impl LoginUseCase<'_> {
             .company(input.company_id)
             .await?
             .ok_or(Error::Denied)?;
+        identify(company.id, None);
         let user = auth
             .users
             .login_user(input.company_id, username)
@@ -106,6 +109,7 @@ impl LoginUseCase<'_> {
             }
         }
 
+        identify(session.company_id, Some(session.user_id));
         let now = now()?;
         if user.mfa_secret_encrypted.is_some() {
             let exp = now + MFA_SECONDS;

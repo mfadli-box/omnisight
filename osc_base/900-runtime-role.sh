@@ -36,4 +36,5 @@ GRANT UPDATE (api_key_encrypted, is_active, rate_limit_per_min, lease_id, lease_
     circuit_open_until, consecutive_failures) ON public.mcp_tools TO omnisight_user;
 GRANT UPDATE (response_status, duration_ms) ON public.mcp_invocation_logs TO omnisight_user;
 SELECT public.nginx_grant_runtime();
+SELECT public.audit_grant_runtime();
 SQL

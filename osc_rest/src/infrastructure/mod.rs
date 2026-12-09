@@ -2,6 +2,7 @@ pub mod database;
 pub mod hris_client;
 pub mod logging;
 pub mod mcp_client;
+pub mod middleware;
 pub mod nginx_controller;
 pub mod postgres;
 pub mod postgres_telemetry;

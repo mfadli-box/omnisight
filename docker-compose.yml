@@ -71,6 +71,7 @@ services:
       JWT_SIGNING_KEY_FILE: /run/secrets/jwt_secret
       MFA_ENCRYPTION_KEY_FILE: /run/secrets/mfa_key
       HRIS_ALLOWED_HOSTS: ${HRIS_ALLOWED_HOSTS:-}
+      AUDIT_TRUSTED_PROXY_IPS: ${AUDIT_TRUSTED_PROXY_IPS:-}
       TELEMETRY_BIND: 0.0.0.0:8443
       TELEMETRY_AGENT_ID: ${AGENT_ID:-flight-agent}
       HMAC_SECRET_KEY_FILE: /run/secrets/hmac_key

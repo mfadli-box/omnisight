@@ -1,6 +1,8 @@
 use async_trait::async_trait;
 use uuid::Uuid;
 
+use super::audit::{is_capturing, record_change};
+
 use crate::domain::{
     entities::{nginx::*, rbac::Action},
     AuthSession,
@@ -77,6 +79,9 @@ impl NginxService {
         let mut changes = self.store.begin(actor, Action::Create).await?;
         changes.save(&host, true).await?;
         Self::publish(changes, &mut *operation, &host, false).await?;
+        if is_capturing() {
+            record_change(host.host_id, None, Some(audit_host(&host)));
+        }
         Ok(host)
     }
 
@@ -90,6 +95,7 @@ impl NginxService {
         let mut operation = controller.operation()?;
         let mut changes = self.store.begin(actor, Action::Update).await?;
         let mut host = changes.get(id).await?;
+        let before = is_capturing().then(|| audit_host(&host));
         let upstream_changed = input.upstream_url.is_some() || input.upstreams.is_some();
         if let Some(url) = input.upstream_url {
             host.upstream_url = url;
@@ -112,6 +118,9 @@ impl NginxService {
         }
         changes.save(&host, false).await?;
         Self::publish(changes, &mut *operation, &host, false).await?;
+        if before.is_some() {
+            record_change(id, before, Some(audit_host(&host)));
+        }
         Ok(host)
     }
 
@@ -120,7 +129,11 @@ impl NginxService {
         let mut changes = self.store.begin(actor, Action::Delete).await?;
         let host = changes.get(id).await?;
         changes.remove(id).await?;
-        Self::publish(changes, &mut *operation, &host, true).await
+        Self::publish(changes, &mut *operation, &host, true).await?;
+        if is_capturing() {
+            record_change(id, Some(audit_host(&host)), None);
+        }
+        Ok(())
     }
 
     pub async fn ssl(&self, actor: AuthSession, id: Uuid) -> Result<SslCertDTO, NginxError> {
@@ -135,11 +148,19 @@ impl NginxService {
         changes.commit().await?;
         let (cert, key) = operation.obtain_cert(&host).await?;
         let mut changes = self.store.begin(actor, Action::Update).await?;
+        let before = if is_capturing() {
+            Some(audit_host(&changes.get(id).await?))
+        } else {
+            None
+        };
         host.ssl_enabled = true;
         host.ssl_cert_path = Some(cert.clone());
         host.ssl_key_path = Some(key);
         changes.save(&host, false).await?;
         Self::publish(changes, &mut *operation, &host, false).await?;
+        if before.is_some() {
+            record_change(id, before, Some(audit_host(&host)));
+        }
         Ok(SslCertDTO {
             host_id: id,
             domain_name: host.domain_name,
@@ -165,4 +186,13 @@ impl NginxService {
         }
         Ok(())
     }
+}
+
+fn audit_host(host: &ProxyHostDTO) -> serde_json::Value {
+    serde_json::json!({
+        "domain_name": host.domain_name,
+        "upstream_count": host.upstreams.len(),
+        "ssl_enabled": host.ssl_enabled,
+        "is_active": host.is_active,
+    })
 }

@@ -94,6 +94,18 @@ SELECT to_regclass('public.dat_nginx_hosts') IS NULL AS add_nginx \gset
 SQL
     sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/020_nginx_manager.sql"
     printf '%s\n' '\endif'
+    cat <<'SQL'
+SELECT to_regclass('public.log_audit_trail') IS NULL AS add_audit_schema \gset
+\if :add_audit_schema
+SQL
+    sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/20261208_006_create_audit_schema.sql"
+    cat <<'SQL'
+\endif
+SELECT to_regprocedure('public.audit_grant_runtime()') IS NULL AS add_audit_runtime \gset
+\if :add_audit_runtime
+SQL
+    sed '/^BEGIN;$/d; /^COMMIT;$/d' "$migrations/20261208_007_enable_audit_runtime.sql"
+    printf '%s\n' '\endif'
 } | "${psql[@]}" --single-transaction --file=-
 
 printf 'PostGIS, skema RBAC, CMDB dan Settings, serta kode modul terbaru tersedia pada volume yang sama.\n'

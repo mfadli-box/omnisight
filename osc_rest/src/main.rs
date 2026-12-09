@@ -14,6 +14,7 @@ use osc_rest::{
     application::{
         rbac::RbacService,
         use_cases::{
+            audit::AuditService,
             cmdb::CmdbService,
             ingest_telemetry::IngestTelemetryUseCase,
             mcp::McpService,
@@ -27,12 +28,14 @@ use osc_rest::{
         database,
         hris_client::HrisClientImpl,
         mcp_client::HttpMcp,
+        middleware::audit::AuditQueue,
         nginx_controller::LocalNginx,
         postgres::PgAuthRepository,
         postgres_telemetry::PgTelemetryRepository,
         repositories::{
-            cmdb_repo::CmdbRepository, mcp_repo::McpRepository, nginx_repo::NginxRepository,
-            rbac_repo::RbacRepository, settings_repo::SettingsRepository,
+            audit_repo::AuditRepository, cmdb_repo::CmdbRepository, mcp_repo::McpRepository,
+            nginx_repo::NginxRepository, rbac_repo::RbacRepository,
+            settings_repo::SettingsRepository,
         },
         security::{mcp::McpCipher, Crypto},
     },
@@ -41,7 +44,7 @@ use osc_rest::{
         handlers::{health, telemetry},
         middleware::method_label,
         router::{
-            cmdb_router, mcp_router, nginx_router, rbac_router, settings_router,
+            audit_router, cmdb_router, mcp_router, nginx_router, rbac_router, settings_router,
             telemetry_metrics_router, telemetry_router,
         },
     },
@@ -140,7 +143,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         store: Arc::new(RbacRepository(pool.clone())),
         passwords: security,
     });
+    let audit_repository = Arc::new(AuditRepository(pool.clone()));
+    let trusted_proxies = env::var("AUDIT_TRUSTED_PROXY_IPS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|ip| !ip.is_empty())
+        .map(|ip| ip.parse::<IpAddr>().map(|ip| ip.to_canonical()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| io::Error::other("invalid AUDIT_TRUSTED_PROXY_IPS"))?;
+    let (audit_queue, mut audit_worker) =
+        AuditQueue::start(audit_repository.clone(), trusted_proxies);
     let app = presentation::router(auth.clone())
+        .merge(audit_router(
+            auth.clone(),
+            rbac.clone(),
+            Arc::new(AuditService(audit_repository)),
+        ))
         .merge(rbac_router(auth.clone(), rbac.clone()))
         .merge(nginx_router(
             auth.clone(),
@@ -177,11 +196,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             auth,
             Arc::new(PgTelemetryRepository(pool.clone())),
         ))
-        .merge(health::router(pool.clone()))
+        .merge(health::router(pool.clone()));
+    let app = audit_queue
+        .layer(app)
         .layer(
             CorsLayer::new()
                 .allow_origin(cors_allowed_origins)
-                .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+                .allow_methods([
+                    Method::GET,
+                    Method::POST,
+                    Method::PUT,
+                    Method::PATCH,
+                    Method::DELETE,
+                ])
                 .allow_headers([
                     header::AUTHORIZATION,
                     header::CONTENT_TYPE,
@@ -203,21 +230,61 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let listener = tokio::net::TcpListener::bind(bind_address).await?;
     tracing::info!(address = %listener.local_addr()?, "REST listener ready");
-    let http = async { axum::serve(listener, app).await };
+    let tls_handle = axum_server::Handle::new();
+    let shutdown_handle = tls_handle.clone();
+    let shutdown = async move {
+        shutdown_signal().await;
+        shutdown_handle.graceful_shutdown(Some(Duration::from_secs(5)));
+    };
+    let http = async {
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .with_graceful_shutdown(shutdown)
+        .await
+    };
 
-    if let Some(config) = telemetry {
+    let server_result = if let Some(config) = telemetry {
         let tls = RustlsConfig::from_pem_file(config.tls_cert_file, config.tls_key_file).await?;
         let app = telemetry_router(telemetry::Receiver {
             ingest: IngestTelemetryUseCase(Arc::new(PgTelemetryRepository(pool))),
             agent_id: config.agent_id,
             key: config.hmac_key,
         });
-        let https = axum_server::bind_rustls(config.bind, tls).serve(app.into_make_service());
-        tokio::try_join!(http, https)?;
+        let https = axum_server::bind_rustls(config.bind, tls)
+            .handle(tls_handle)
+            .serve(app.into_make_service());
+        tokio::try_join!(http, https).map(|_| ())
     } else {
-        http.await?;
+        http.await
+    };
+    match tokio::time::timeout(Duration::from_secs(5), &mut audit_worker).await {
+        Ok(Ok(())) => {}
+        Ok(Err(_)) => tracing::error!("audit worker terminated unexpectedly"),
+        Err(_) => {
+            tracing::error!("audit worker drain timed out");
+            audit_worker.abort();
+        }
     }
+    server_result?;
     Ok(())
+}
+
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        if let Ok(mut terminate) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = terminate.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 #[cfg(test)]
@@ -247,3 +314,6 @@ mod mcp_tests;
 
 #[cfg(test)]
 mod nginx_tests;
+
+#[cfg(test)]
+mod audit_tests;
