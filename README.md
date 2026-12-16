@@ -1,6 +1,6 @@
 # OmniSight
 
-OmniSight adalah platform pengelolaan infrastruktur dan operasi DevSecOps yang dikembangkan secara bertahap. Tahap aktif menyiapkan **basis data PostgreSQL 19.0**. Rust REST API, RustFS, frontend Next.js dengan Radix UI, serta agen dan penjadwal Go untuk Linux dan Windows mengikuti tahap masing-masing.
+OmniSight adalah platform pengelolaan infrastruktur dan operasi DevSecOps yang dikembangkan secara bertahap. Tahap aktif menyiapkan **PostgreSQL 19.0, REST API Rust/Axum, dan penyimpanan RustFS**. Frontend Next.js dengan Radix UI serta agen dan penjadwal Go untuk Linux dan Windows mengikuti tahap masing-masing.
 
 Lihat [pedoman pembangunan](osc_docs/planning/RE-001.md) untuk kebutuhan, alokasi IP, keputusan template, dan pemetaan 15 sistem referensi. Lihat [AGENTS.md](AGENTS.md) untuk pembagian tanggung jawab dan aturan kerja.
 
@@ -9,7 +9,7 @@ Lihat [pedoman pembangunan](osc_docs/planning/RE-001.md) untuk kebutuhan, alokas
 | Lokasi | Isi |
 | --- | --- |
 | [`osc_base/`](osc_base/) | Image PostgreSQL, Compose, [skema awal](osc_base/migrations/final-v1.sql), HBA, dan [catatan basis data](osc_base/notes/20261216-001.md) |
-| `osc_rest/` | Ruang untuk REST API Rust dan integrasi RustFS |
+| [`osc_rest/`](osc_rest/) | REST API, autentikasi dan RBAC, integrasi RustFS, serta Compose |
 | `osc_site/` | Ruang untuk frontend Next.js dengan shadcn/ui dan Radix UI |
 | `osc_auto/` | Ruang untuk agen dan penjadwal Go |
 | [`osc_note/`](osc_note/) | Catatan keputusan dan pengerjaan proyek |
@@ -54,6 +54,10 @@ docker compose -f osc_base/compose.yml exec osc_base psql -Xw -U postgres -d omn
 Bootstrap menerapkan skema pada volume kosong dan menetapkan kata sandi role runtime dari secret dalam satu transaksi. Data awal berisi katalog sistem dan akun aplikasi `root` yang nonaktif. Administrator PostgreSQL memakai soket lokal dari container. Role aplikasi memakai SCRAM dari alamat REST `172.99.6.2` atau loopback container. Port PostgreSQL tidak dipublikasikan ke host. [Compose](osc_base/compose.yml) · [Aturan koneksi PostgreSQL](osc_base/pg_hba.conf)
 
 Hentikan layanan dengan `docker compose -f osc_base/compose.yml down`. Volume data tetap tersedia untuk jalur startup berikutnya.
+
+## Menjalankan REST dan RustFS
+
+Jalankan PostgreSQL dahulu. REST menempati `172.99.6.2:8080` dan RustFS menempati `172.99.6.6:9000` di jaringan `blackbox`. Siapkan secret dan bucket dengan panduan [osc_rest](osc_rest/README.md). Panduan itu juga menjelaskan aktivasi opsional akun platform `root` dan uji ujung-ke-ujung.
 
 ## Verifikasi basis data
 

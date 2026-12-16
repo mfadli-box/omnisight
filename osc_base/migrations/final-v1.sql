@@ -297,6 +297,7 @@ CREATE TABLE public.trx_auth_session (
     user_id uuid NOT NULL,
     refresh_id uuid,
     mfa_attempts smallint NOT NULL DEFAULT 0 CHECK (mfa_attempts BETWEEN 0 AND 5),
+    pending_hris_hash text,
     expires_at timestamptz NOT NULL,
     FOREIGN KEY (user_id, company_id)
         REFERENCES public.trx_user_company_access (user_id, company_id) ON DELETE CASCADE
@@ -2725,6 +2726,8 @@ $$;
 CREATE PROCEDURE public.run_database_maintenance()
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 BEGIN
+    DELETE FROM public.trx_auth_session WHERE expires_at <= now();
+    DELETE FROM public.trx_platform_auth_session WHERE expires_at <= now();
     PERFORM public.rotate_audit_partitions();
     PERFORM public.fn_refresh_pending_summaries(20);
     CALL public.reporting_refresh_due();

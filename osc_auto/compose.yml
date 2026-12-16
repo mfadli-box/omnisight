@@ -1,0 +1,44 @@
+name: omnisight-auto
+services:
+
+  osc_auto:
+    build: .
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 256m
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    environment:
+      AGENT_ID: ${OMNISIGHT_AGENT_ID:?Tentukan OMNISIGHT_AGENT_ID}
+      BACKEND_TELEMETRY_URL: ${OMNISIGHT_AGENT_ENDPOINT:?Tentukan URL HTTPS telemetri}
+      AGENT_HMAC_KEY_FILE: /run/secrets/hmac_key
+      AGENT_HEALTH_FILE: /tmp/agent-health
+      SSL_CERT_FILE: /run/secrets/telemetry_ca
+    secrets: [hmac_key, telemetry_ca]
+    networks:
+      blackbox:
+        ipv4_address: 172.99.6.4
+    healthcheck:
+      test: [CMD, /bin/omnisight-agent, healthcheck]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  blackbox:
+    external: true
+    name: blackbox
+
+secrets:
+  hmac_key:
+    file: ${OMNISIGHT_AGENT_HMAC_FILE:-../osc_docs/secrets/hmac_key}
+  telemetry_ca:
+    file: ${OMNISIGHT_TELEMETRY_CA_FILE:-../osc_docs/secrets/telemetry_ca.crt}

@@ -31,8 +31,22 @@ BEGIN
     END IF;
     IF has_function_privilege(current_user, 'public.run_database_maintenance()', 'EXECUTE')
         OR has_table_privilege(current_user, 'public.trx_platform_auth_session', 'SELECT')
+        OR has_function_privilege(current_user, 'public.platform_login_account()', 'EXECUTE')
         OR EXISTS (SELECT FROM public.dat_user WHERE is_platform_root) THEN
         RAISE EXCEPTION 'Role runtime memiliki hak operasional atau sesi platform';
+    END IF;
+END
+$$;
+RESET ROLE;
+
+SET LOCAL ROLE omnisight_platform;
+DO $$
+BEGIN
+    IF has_table_privilege(current_user, 'public.trx_platform_auth_session', 'SELECT')
+        OR has_column_privilege(current_user, 'public.dat_user', 'local_password_hash', 'SELECT')
+        OR has_table_privilege(current_user, 'public.dat_company', 'INSERT')
+        OR EXISTS (SELECT FROM public.platform_login_account()) THEN
+        RAISE EXCEPTION 'Role platform memiliki akses langsung atau melihat akun root nonaktif';
     END IF;
 END
 $$;

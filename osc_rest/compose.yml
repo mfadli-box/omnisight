@@ -1,0 +1,97 @@
+name: omnisight-rest
+
+services:
+  osc_rest:
+    build: .
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 512m
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    depends_on:
+      osc_safe:
+        condition: service_healthy
+    environment:
+      REST_BIND: 0.0.0.0:8080
+      DB_HOST: 172.99.6.1
+      HRIS_ALLOWED_HOSTS: ${OMNISIGHT_HRIS_ALLOWED_HOSTS:-}
+      CORS_ALLOWED_ORIGINS: ${OMNISIGHT_CORS_ALLOWED_ORIGINS:-}
+      DMS_RUSTFS_ENDPOINT: http://172.99.6.6:9000
+      REPORTING_RUSTFS_ENDPOINT: http://172.99.6.6:9000
+      DMS_RUSTFS_ACCESS_KEY_FILE: /run/secrets/rustfs_app_access_key
+      DMS_RUSTFS_SECRET_KEY_FILE: /run/secrets/rustfs_app_secret_key
+      REPORTING_RUSTFS_ACCESS_KEY_FILE: /run/secrets/rustfs_app_access_key
+      REPORTING_RUSTFS_SECRET_KEY_FILE: /run/secrets/rustfs_app_secret_key
+    secrets: [db_password, jwt_secret, mfa_key, rustfs_app_access_key, rustfs_app_secret_key]
+    networks:
+      blackbox:
+        ipv4_address: 172.99.6.2
+    healthcheck:
+      test: [CMD, /bin/osc_rest, healthcheck]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 10s
+    logging: &rotation
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  osc_safe:
+    container_name: osc_safe
+    build:
+      context: .
+      dockerfile: Dockerfile.rustfs
+    init: true
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 1g
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY_FILE: /run/secrets/rustfs_admin_access_key
+      RUSTFS_SECRET_KEY_FILE: /run/secrets/rustfs_admin_secret_key
+    secrets: [rustfs_admin_access_key, rustfs_admin_secret_key]
+    volumes:
+      - rustfs_data:/data
+      - ./rustfs-policy.json:/etc/omnisight/rustfs-policy.json:ro
+    networks:
+      blackbox:
+        ipv4_address: 172.99.6.6
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://127.0.0.1:9000/health]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 10s
+    logging: *rotation
+
+volumes:
+  rustfs_data: {}
+
+networks:
+  blackbox:
+    external: true
+    name: blackbox
+
+secrets:
+  db_password:
+    file: ${OMNISIGHT_DB_RUNTIME_SECRET_FILE:-../osc_docs/secrets/db_password}
+  jwt_secret:
+    file: ${OMNISIGHT_JWT_SECRET_FILE:-../osc_docs/secrets/jwt_secret}
+  mfa_key:
+    file: ${OMNISIGHT_MFA_SECRET_FILE:-../osc_docs/secrets/mfa_key}
+  rustfs_admin_access_key:
+    file: ${OMNISIGHT_RUSTFS_ADMIN_ACCESS_KEY_FILE:-../osc_docs/secrets/rustfs_admin_access_key}
+  rustfs_admin_secret_key:
+    file: ${OMNISIGHT_RUSTFS_ADMIN_SECRET_KEY_FILE:-../osc_docs/secrets/rustfs_admin_secret_key}
+  rustfs_app_access_key:
+    file: ${OMNISIGHT_RUSTFS_APP_ACCESS_KEY_FILE:-../osc_docs/secrets/rustfs_app_access_key}
+  rustfs_app_secret_key:
+    file: ${OMNISIGHT_RUSTFS_APP_SECRET_KEY_FILE:-../osc_docs/secrets/rustfs_app_secret_key}

@@ -1,0 +1,9 @@
+services:
+  osc_rest:
+    environment:
+      DB_PLATFORM_PASSWORD_FILE: /run/secrets/db_platform_password
+    secrets: [db_platform_password]
+
+secrets:
+  db_platform_password:
+    file: ${OMNISIGHT_DB_PLATFORM_SECRET_FILE:-../osc_docs/secrets/db_platform_password}

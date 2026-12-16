@@ -1,0 +1,11 @@
+services:
+
+  osc_auto:
+    environment:
+      MAINTENANCE_DB_HOST: 172.99.6.1
+      MAINTENANCE_PASSWORD_FILE: /run/secrets/maintenance_password
+    secrets: [maintenance_password]
+
+secrets:
+  maintenance_password:
+    file: ${OMNISIGHT_DB_MAINTENANCE_SECRET_FILE:-../osc_docs/secrets/db_maintenance_password}
