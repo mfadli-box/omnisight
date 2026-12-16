@@ -1,0 +1,2 @@
+export type Monitor = { monitor_id: string; name: string; type: string; target_url: string; interval_sec: number; timeout_sec: number; is_active: boolean };
+export type Metrics = { monitor_id: string; check_count: number; up_count: number; uptime_percentage: number | null; average_response_time_ms: number | null; latest_check: { is_up: boolean; checked_at: string } | null; history: { day: string; uptime_percentage: number | null; average_response_time_ms: number | null }[] };

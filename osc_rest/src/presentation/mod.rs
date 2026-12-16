@@ -18,6 +18,7 @@ use middleware::tenant::company;
 pub use middleware::tenant::tenant_middleware;
 pub use router::router;
 pub mod platform;
+pub mod workspace;
 
 struct ApiError(Error);
 

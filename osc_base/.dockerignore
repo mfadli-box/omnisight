@@ -3,5 +3,6 @@
 !migrations/
 !migrations/final-v1.sql
 !migrations/platform-v1.sql
+!migrations/site-v1.sql
 !pg_hba.conf
 !900-bootstrap.sh

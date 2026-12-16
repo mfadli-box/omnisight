@@ -1,0 +1,58 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { error, sameOrigin } from "@/lib/bff";
+import { platformFetch } from "@/lib/platform";
+import { clearSession, PLATFORM_COOKIE, readSession, tokenExpiry, writeSession } from "@/lib/session";
+
+const login = z.object({
+  password: z.string().min(12).max(1024),
+  mfa_code: z.string().regex(/^\d{6}$/),
+});
+const company = z.object({
+  code: z.string().trim().regex(/^[a-z0-9._-]{1,32}$/i),
+  name: z.string().trim().min(1).max(160),
+  admin_username: z.string().trim().regex(/^[a-z0-9._-]{1,64}$/i),
+  admin_name: z.string().trim().min(1).max(160),
+  admin_password: z.string().min(12).max(1024),
+  hris_url: z.union([z.url().max(2048), z.literal("")]).optional(),
+});
+
+export async function POST(request: NextRequest, { params }: { params: Promise<{ action: string }> }) {
+  if (!sameOrigin(request)) return error("forbidden", 403);
+  const { action } = await params;
+
+  try {
+    if (action === "login") {
+      const parsed = login.safeParse(await request.json().catch(() => null));
+      if (!parsed.success) return error("invalid_request", 400);
+      const response = await platformFetch("login", undefined, parsed.data);
+      if (!response.ok) return error("authentication_failed", response.status);
+      const data = await response.json();
+      if (typeof data.access_token !== "string") return error("invalid_response", 502);
+      const expiresAt = tokenExpiry(data.access_token);
+      if (expiresAt <= Date.now() / 1000) return error("invalid_response", 502);
+      await writeSession({ companyId: "platform", accessToken: data.access_token, expiresAt }, PLATFORM_COOKIE);
+      return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+    }
+
+    if (action !== "logout" && action !== "companies") return error("not_found", 404);
+    const session = await readSession(PLATFORM_COOKIE);
+    if (!session?.accessToken) return error("authentication_failed", 401);
+
+    if (action === "logout") {
+      const response = await platformFetch("logout", session.accessToken);
+      if (!response.ok && response.status !== 401) return error("logout_failed", response.status);
+      await clearSession(PLATFORM_COOKIE);
+      return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+    }
+
+    const parsed = company.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return error("invalid_request", 400);
+    const payload = { ...parsed.data, hris_url: parsed.data.hris_url || undefined };
+    const response = await platformFetch("companies", session.accessToken, payload);
+    if (!response.ok) return error("company_creation_failed", response.status);
+    return new NextResponse(null, { status: 201, headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return error("service_unavailable", 503);
+  }
+}

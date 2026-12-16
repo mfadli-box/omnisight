@@ -223,6 +223,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         presentation::platform::router(Arc::new(PgPlatform(pool)), security, auth.hris.clone())
     });
     let app = presentation::router(auth.clone())
+        .merge(presentation::workspace::router(auth.clone(), pool.clone()))
         .merge(platform_router)
         .merge(audit_router(
             auth.clone(),

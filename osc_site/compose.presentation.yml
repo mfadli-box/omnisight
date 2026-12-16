@@ -1,0 +1,35 @@
+services:
+
+  osc_site_proxy:
+    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    entrypoint: [nginx, -g, "daemon off;"]
+    init: true
+    user: "101:101"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 128m
+    tmpfs: ["/tmp:size=96m,mode=1777"]
+    depends_on:
+      osc_site:
+        condition: service_healthy
+    volumes:
+      - ./nginx.presentation.conf:/etc/nginx/nginx.conf:ro
+    secrets: [site_cert, site_key]
+    ports:
+      - "${OMNISIGHT_SITE_BIND_IP:?Tentukan IP antarmuka VM}:36663:8443"
+    networks:
+      blackbox:
+        ipv4_address: 172.99.6.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+secrets:
+  site_cert:
+    file: ${OMNISIGHT_SITE_TLS_CERT_FILE:-../osc_docs/secrets/site_tls.crt}
+  site_key:
+    file: ${OMNISIGHT_SITE_TLS_KEY_FILE:-../osc_docs/secrets/site_tls.key}

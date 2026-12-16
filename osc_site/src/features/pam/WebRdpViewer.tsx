@@ -1,0 +1,8 @@
+"use client";
+import { useEffect, useRef } from "react";
+import Guacamole from "guacamole-common-js";
+export function WebRdpViewer({ socket }: { socket: WebSocket }) {
+ const target = useRef<HTMLDivElement>(null);
+ useEffect(() => { if (!target.current) return; const element = target.current; const parser = new Guacamole.Parser(); const tunnel = { state: 1, oninstruction: null as ((opcode: string, parameters: string[]) => void) | null, onstatechange: null, onerror: null, connect() {}, disconnect() {}, sendMessage(...values: (string | number)[]) { if (socket.readyState === WebSocket.OPEN) socket.send(values.map(value => { const text = String(value); return `${Array.from(text).length}.${text}`; }).join(",") + ";"); } }; const client = new Guacamole.Client(tunnel); parser.oninstruction = (opcode, parameters) => tunnel.oninstruction?.(opcode, parameters); const onMessage = (event: MessageEvent) => { if (typeof event.data === "string") parser.receive(event.data); }; socket.addEventListener("message", onMessage); const display = client.getDisplay().getElement(); element.appendChild(display); const mouse = new Guacamole.Mouse(display); mouse.onmousedown = mouse.onmouseup = mouse.onmousemove = state => client.sendMouseState(state); element.focus(); const keyboard = new Guacamole.Keyboard(element); keyboard.onkeydown = key => { client.sendKeyEvent(1, key); return false; }; keyboard.onkeyup = key => client.sendKeyEvent(0, key); client.connect(); return () => { keyboard.reset(); keyboard.onkeydown = keyboard.onkeyup = null; socket.removeEventListener("message", onMessage); client.disconnect(); display.remove(); }; }, [socket]);
+ return <div ref={target} tabIndex={0} className="h-full min-h-[420px] overflow-auto bg-black" aria-label="Remote desktop"/>;
+}

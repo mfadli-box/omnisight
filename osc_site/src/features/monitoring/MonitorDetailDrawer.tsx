@@ -1,0 +1,6 @@
+"use client";
+import * as Dialog from "@radix-ui/react-dialog";
+import type { Monitor, Metrics } from "./types";
+import { UptimeBarChart, UptimeBars } from "./UptimeBarChart";
+import { IncidentListPanel } from "./IncidentListPanel";
+export function MonitorDetailDrawer({ monitor, metrics, close }: { monitor: Monitor | null; metrics?: Metrics; close: () => void }) { return <Dialog.Root open={!!monitor} onOpenChange={open => { if (!open) close(); }}><Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-40 bg-black/50"/><Dialog.Content className="fixed inset-y-0 right-0 z-50 w-full max-w-xl overflow-y-auto bg-white p-6 shadow-xl dark:bg-slate-900"><Dialog.Title className="text-xl font-bold">{monitor?.name}</Dialog.Title><Dialog.Description className="mb-5 text-sm text-gray-500">{monitor?.target_url}</Dialog.Description><Dialog.Close className="absolute right-6 top-6">Tutup</Dialog.Close><p>Interval: {monitor?.interval_sec} detik · Timeout: {monitor?.timeout_sec} detik</p><h3 className="mt-6 font-semibold">Ketersediaan 30 hari</h3><UptimeBars metrics={metrics}/><h3 className="mt-6 font-semibold">Latensi</h3><UptimeBarChart metrics={metrics}/><IncidentListPanel /></Dialog.Content></Dialog.Portal></Dialog.Root>; }

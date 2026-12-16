@@ -37,4 +37,6 @@ Role hanya memperoleh akses menjalankan prosedur pemeliharaan dan koneksi dari I
 
 ## Verifikasi
 
-Jalankan `go test ./...`, `go vet ./...`, serta build Linux dan Windows dari direktori ini. Uji Compose ujung-ke-ujung dan listener HRIS atau telemetri produksi memerlukan secret dan identitas lingkungan yang sesuai.
+Jalankan `go test ./...`, `go vet ./...`, serta build Linux dan Windows dari direktori ini.
+
+Untuk mengulang test flight dari root repositori, gunakan proyek PostgreSQL sementara yang namanya berakhiran `-check`. Siapkan dua perusahaan fixture berkode `QA-AUTO` dan `QA-OTHER`, daftarkan `flight-agent` ke `QA-AUTO`, dan masukkan satu peristiwa `log_activity` untuk perusahaan itu sebelum menyalakan scheduler. Gunakan sertifikat server dengan SAN IP `172.99.6.2` yang ditandatangani CA sementara, lalu jalankan Compose REST dan agen dengan identitas yang sama. Atur `OMNISIGHT_DB_TEST_PROJECT`, `OMNISIGHT_TELEMETRY_CA_FILE`, dan `OMNISIGHT_AGENT_HMAC_FILE` sebelum menjalankan `python3 -m unittest -v osc_docs.test_flows.test_agent_telemetry`. [Uji integrasi](../osc_docs/test_flows/test_agent_telemetry.py)

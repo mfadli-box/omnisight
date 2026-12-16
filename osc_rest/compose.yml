@@ -1,6 +1,6 @@
 name: omnisight-rest
-
 services:
+
   osc_rest:
     build: .
     init: true

@@ -38,11 +38,13 @@ Skrip inisialisasi membuat bucket `dms` dan `reports`, lalu menyiapkan akun IAM 
 
 ## Autentikasi dan tenant
 
+- `GET /api/v1/auth/companies/{code}` mencari UUID perusahaan aktif berdasarkan kode sebelum login. Respons berisi ID perusahaan yang cocok.
 - `POST /api/v1/auth/login` menerima `username`, `password`, dan `company_id`. Saat mengirim ID melalui body dan `X-Company-ID`, gunakan nilai yang sama.
 - `POST /api/v1/auth/mfa/verify` menerima `challenge_token` dan `code`. `POST /api/v1/auth/refresh` menerima `refresh_token`. Kedua route memakai `X-Company-ID`. Logout memerlukan token akses dan header tenant.
 - Tanpa HRIS, login memverifikasi hash lokal Argon2id. Pada perusahaan dengan HRIS, akun pegawai memakai HRIS, sedangkan akun nonpegawai memakai hash lokal. Setelah login HRIS lengkap berhasil, API menyimpan hash recovery untuk pasangan pengguna dan perusahaan itu.
 - Tetapkan `OMNISIGHT_HRIS_ALLOWED_HOSTS` dengan daftar hostname yang dipisahkan koma. Endpoint ASMX memakai formulir POST HTTPS. Penolakan eksplisit menolak login. Jika HRIS tidak tersedia atau respons di luar kontrak, API memeriksa kata sandi yang dikirim terhadap hash recovery dan mengembalikan `fallback_notice: true` pada challenge atau sesi yang berhasil.
 - REST mengikat token ke perusahaan dan sesi aktif. Akses menu mengikuti matriks izin, sedangkan akses area mengikuti cakupan modul dan penugasan pengguna.
+- `GET /api/v1/protected/workspace` mengembalikan keanggotaan perusahaan aktif dan kode submodul yang dapat dilihat di perusahaan dalam sesi. Frontend memakai respons ini untuk pemilih perusahaan dan navigasi.
 
 ## Mengaktifkan administrator platform
 

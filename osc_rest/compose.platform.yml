@@ -1,4 +1,5 @@
 services:
+
   osc_rest:
     environment:
       DB_PLATFORM_PASSWORD_FILE: /run/secrets/db_platform_password

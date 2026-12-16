@@ -1,6 +1,6 @@
 # OmniSight
 
-OmniSight adalah platform pengelolaan infrastruktur dan operasi DevSecOps yang dikembangkan secara bertahap. Tahap aktif menyiapkan **PostgreSQL 19.0, REST API Rust/Axum, dan penyimpanan RustFS**. Frontend Next.js dengan Radix UI serta agen dan penjadwal Go untuk Linux dan Windows mengikuti tahap masing-masing.
+OmniSight adalah platform pengelolaan infrastruktur dan operasi DevSecOps yang dikembangkan secara bertahap. Stack memakai PostgreSQL 19.0, REST API Rust/Axum, penyimpanan RustFS, frontend Next.js dengan Radix UI, serta agen dan penjadwal Go untuk Linux dan Windows.
 
 Lihat [pedoman pembangunan](osc_docs/planning/RE-001.md) untuk kebutuhan, alokasi IP, keputusan template, dan pemetaan 15 sistem referensi. Lihat [AGENTS.md](AGENTS.md) untuk pembagian tanggung jawab dan aturan kerja.
 
@@ -10,8 +10,8 @@ Lihat [pedoman pembangunan](osc_docs/planning/RE-001.md) untuk kebutuhan, alokas
 | --- | --- |
 | [`osc_base/`](osc_base/) | Image PostgreSQL, Compose, [skema awal](osc_base/migrations/final-v1.sql), HBA, dan [catatan basis data](osc_base/notes/20261216-001.md) |
 | [`osc_rest/`](osc_rest/) | REST API, autentikasi dan RBAC, integrasi RustFS, serta Compose |
-| `osc_site/` | Ruang untuk frontend Next.js dengan shadcn/ui dan Radix UI |
-| `osc_auto/` | Ruang untuk agen dan penjadwal Go |
+| [`osc_site/`](osc_site/README.md) | Frontend responsif, sesi tenant, dan administrasi platform |
+| [`osc_auto/`](osc_auto/README.md) | Agen dan penjadwal Go |
 | [`osc_note/`](osc_note/) | Catatan keputusan dan pengerjaan proyek |
 | [`osc_docs/planning/`](osc_docs/planning/) | Permintaan, rencana, dan kriteria penerimaan |
 | [`osc_docs/test_flows/`](osc_docs/test_flows/) dan [`test_guard/`](osc_docs/test_guard/) | Uji fungsional dan keamanan berbasis Python |
@@ -58,6 +58,10 @@ Hentikan layanan dengan `docker compose -f osc_base/compose.yml down`. Volume da
 ## Menjalankan REST dan RustFS
 
 Jalankan PostgreSQL dahulu. REST menempati `172.99.6.2:8080` dan RustFS menempati `172.99.6.6:9000` di jaringan `blackbox`. Siapkan secret dan bucket dengan panduan [osc_rest](osc_rest/README.md). Panduan itu juga menjelaskan aktivasi opsional akun platform `root` dan uji ujung-ke-ujung.
+
+## Menjalankan frontend
+
+Frontend menempati `172.99.6.3:3000` di jaringan `blackbox`. Akses browser memakai reverse proxy HTTPS. Panduan frontend mencakup secret sesi, pembaruan basis data yang sudah ada, serta login tenant dan administrator platform. [Panduan osc_site](osc_site/README.md)
 
 ## Verifikasi basis data
 

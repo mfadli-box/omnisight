@@ -1,6 +1,6 @@
 name: omnisight-base
-
 services:
+
   osc_base:
     build: .
     init: true

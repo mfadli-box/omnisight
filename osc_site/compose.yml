@@ -1,0 +1,40 @@
+name: omnisight-site
+services:
+
+  osc_site:
+    build: .
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 512m
+    tmpfs: ["/tmp:size=32m,mode=1777", "/app/.next/cache:size=64m,uid=10001,gid=10001"]
+    environment:
+      OSC_REST_BASE_URL: http://172.99.6.2:8080
+      BFF_SESSION_SECRET_FILE: /run/secrets/bff_session_secret
+      OMNISIGHT_COMPANIES: ${OMNISIGHT_COMPANIES:-[]}
+    secrets: [bff_session_secret]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/health').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 10s
+    networks:
+      blackbox:
+        ipv4_address: 172.99.6.3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  blackbox:
+    external: true
+    name: blackbox
+
+secrets:
+  bff_session_secret:
+    file: ${OMNISIGHT_BFF_SECRET_FILE:-../osc_docs/secrets/bff_session_secret}

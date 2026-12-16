@@ -90,6 +90,9 @@ class RestStackTest(unittest.TestCase):
         company_a, company_b = companies
         listed = self.api("GET", platform + "/companies", 200, headers=root_headers)
         self.assertTrue(set(companies).issubset({entry["company_id"] for entry in listed}))
+        company_lookup = authenticate + "/companies/"
+        self.assertEqual(self.api("GET", company_lookup + "a" + suffix, 200), {"id": company_a})
+        self.api("GET", company_lookup + "unknown-" + suffix, 401)
 
         local_login = {"username": "a" + suffix, "password": password, "company_id": company_a}
         self.api("POST", authenticate + "/login", 401, data={**local_login, "company_id": company_b})
@@ -98,9 +101,15 @@ class RestStackTest(unittest.TestCase):
         self.assertFalse(session["fallback_notice"])
         headers = {"Authorization": "Bearer " + session["access_token"], "X-Company-ID": company_a}
         context = "/api/v1/protected/context"
+        workspace = "/api/v1/protected/workspace"
         self.assertEqual(self.api("GET", context, 200, headers=headers)["company_id"], company_a)
+        initial_workspace = self.api("GET", workspace, 200, headers=headers)
+        self.assertEqual(initial_workspace["companies"], [{"id": company_a, "name": "Perusahaan uji a"}])
+        self.assertIn("SM01", initial_workspace["sections"])
         self.api("GET", context, 403, headers={**headers, "X-Company-ID": company_b})
+        self.api("GET", workspace, 403, headers={**headers, "X-Company-ID": company_b})
         self.api("GET", context, 401, headers={**root_headers, "X-Company-ID": company_a})
+        self.api("GET", workspace, 401, headers={**root_headers, "X-Company-ID": company_a})
         self.api("GET", platform + "/companies", 401, headers=headers)
 
         self.sql("""
@@ -171,9 +180,13 @@ WHERE r.company_id IS NULL AND r.code = 'COMPANY_ADMIN';
             "X-Company-ID": company_b,
         }
         self.assertEqual(self.api("GET", context, 200, headers=second_headers)["company_id"], company_b)
+        second_workspace = self.api("GET", workspace, 200, headers=second_headers)
+        self.assertEqual({item["id"] for item in second_workspace["companies"]}, set(companies))
+        self.assertIn("DM01", second_workspace["sections"])
         self.api("GET", path + "/download?version_id=" + version["version_id"],
                  404, headers=second_headers)
         self.api("POST", authenticate + "/logout", 204, headers=headers)
         self.api("GET", context, 401, headers=headers)
+        self.api("GET", workspace, 401, headers=headers)
         self.api("POST", platform + "/logout", 204, headers=root_headers)
         self.api("GET", platform + "/companies", 401, headers=root_headers)

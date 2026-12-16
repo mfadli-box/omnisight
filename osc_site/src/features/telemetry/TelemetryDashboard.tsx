@@ -1,0 +1,142 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import * as Tabs from "@radix-ui/react-tabs";
+import { Activity, Clock3, Gauge, RefreshCw, Server } from "lucide-react";
+import { SearchableCombobox } from "@/components/ui/searchable-combobox";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { apiClient, ApiError } from "@/lib/api-client";
+import { useCompanyStore } from "@/store/useCompanyStore";
+import { chartPoints, formatMemory, metricCharts, MetricsChart, type Metric } from "./MetricsChart";
+import type { TelemetryData } from "./telemetry-types";
+
+const intervals = [0, 5, 10, 30] as const;
+const metrics = Object.keys(metricCharts) as Metric[];
+const tabs = { all: "Semua metrik", cpu: "CPU", memory: "Memori", disk: "Disk", network: "Jaringan" } as const;
+const dateTime = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "medium" });
+
+function CompanyTelemetry({ companyId }: { companyId: string }) {
+  const [interval, setIntervalSeconds] = useState(10);
+  const [selection, setSelection] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [result, setResult] = useState<{ agentId: string; data: TelemetryData }>();
+  const [error, setError] = useState("");
+  const agents = result?.data.agents ?? [];
+  const agentId = agents.find((agent) => agent.agent_id === selection)?.agent_id ?? agents[0]?.agent_id ?? "";
+  const selected = agents.find((agent) => agent.agent_id === agentId);
+  const samples = result?.agentId === agentId ? result.data.samples : [];
+  const points = chartPoints(samples);
+  const latest = samples.at(-1)?.metrics;
+  const health = latest && latest.memory_total_bytes > 0 && latest.disk_total_bytes > 0
+    ? Math.max(0, Math.round(100 - Math.max(latest.cpu_percent, 100 * latest.memory_used_bytes / latest.memory_total_bytes, 100 * latest.disk_used_bytes / latest.disk_total_bytes)))
+    : null;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function load() {
+      try {
+        const query = agentId ? `?${new URLSearchParams({ agent_id: agentId })}` : "";
+        const data = await apiClient<TelemetryData>(`telemetry/latest${query}`, {
+          signal: controller.signal,
+          headers: { "X-Company-ID": companyId },
+        });
+        if (controller.signal.aborted) return;
+        setResult({ agentId, data });
+        setError("");
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof ApiError && [401, 403].includes(error.status)) {
+          setResult(undefined);
+          setError("Sesi atau akses perusahaan perlu diperbarui.");
+          return;
+        }
+        if (error instanceof ApiError && error.status === 404 && agentId) {
+          setResult({ agentId: "", data: { agents: [], samples: [] } });
+          setSelection("");
+          return;
+        }
+        setError("Metrik gagal dimuat. Coba muat ulang.");
+      }
+      if (interval > 0) timer = setTimeout(load, interval * 1000);
+    }
+    void load();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [companyId, agentId, interval, refresh]);
+
+  return <>
+    <div className="telemetry-controls">
+      <SearchableCombobox
+        label="Agen"
+        options={agents.map((agent) => ({ id: agent.agent_id, name: agent.hostname || agent.agent_id }))}
+        value={agentId}
+        onChange={setSelection}
+      />
+      <div className="telemetry-refresh">
+        <Badge className={interval ? "telemetry-online" : "telemetry-neutral"}>
+          <span className={`telemetry-dot ${interval ? "telemetry-pulse" : ""}`} aria-hidden />
+          {interval ? "Otomatis" : "Dijeda"}
+        </Badge>
+        <label>Pembaruan otomatis
+          <select value={interval} onChange={(event) => setIntervalSeconds(Number(event.target.value))}>
+            {intervals.map((seconds) => <option key={seconds} value={seconds}>{seconds ? `${seconds} dtk` : "OFF"}</option>)}
+          </select>
+        </label>
+        <button type="button" className="table-action" onClick={() => setRefresh((value) => value + 1)}>
+          <RefreshCw size={16} aria-hidden /> Muat ulang
+        </button>
+      </div>
+    </div>
+    {error && <div className="error" role="alert">{error}</div>}
+    {!selected && !error && <Card className="telemetry-empty">
+      <Server size={24} aria-hidden />
+      <p>{result ? "Belum ada agen yang terdaftar di perusahaan ini." : "Memuat daftar agen…"}</p>
+    </Card>}
+    {selected && <>
+      <div className="telemetry-kpis">
+        <Card className="telemetry-kpi">
+          <div><Activity size={17} aria-hidden /><h2>Status agen</h2></div>
+          <Badge className={selected.status === "ONLINE" ? "telemetry-online" : "telemetry-neutral"}>
+            <span className="telemetry-dot" aria-hidden />{selected.status}
+          </Badge>
+        </Card>
+        <Card className="telemetry-kpi">
+          <div><Clock3 size={17} aria-hidden /><h2>Terakhir terlihat</h2></div>
+          {selected.last_seen_at ? <time dateTime={selected.last_seen_at}>{dateTime.format(Date.parse(selected.last_seen_at))}</time> : <strong>—</strong>}
+        </Card>
+        <Card className="telemetry-kpi">
+          <div><Gauge size={17} aria-hidden /><h2>Skor kesehatan</h2></div>
+          <strong>{health !== null && selected.status === "ONLINE" ? `${health}/100` : "—"}</strong>
+          <p>Kapasitas tersisa pada sumber daya terpadat</p>
+        </Card>
+      </div>
+      <Tabs.Root defaultValue="all" className="telemetry-trends">
+        <div className="telemetry-trends-heading">
+          <h2>Tren metrik</h2>
+          {latest && <p>Memori terpakai {formatMemory(latest.memory_used_bytes)} dari {formatMemory(latest.memory_total_bytes)}</p>}
+        </div>
+        <Tabs.List aria-label="Jenis metrik" className="telemetry-tabs">
+          {Object.entries(tabs).map(([key, label]) => <Tabs.Trigger key={key} value={key}>{label}</Tabs.Trigger>)}
+        </Tabs.List>
+        <Tabs.Content value="all" className="telemetry-grid">
+          {metrics.map((metric) => <MetricsChart key={metric} metric={metric} points={points} />)}
+        </Tabs.Content>
+        {metrics.map((metric) => (
+          <Tabs.Content key={metric} value={metric}><MetricsChart metric={metric} points={points} /></Tabs.Content>
+        ))}
+      </Tabs.Root>
+    </>}
+  </>;
+}
+
+export function TelemetryDashboard() {
+  const companyId = useCompanyStore((state) => state.currentCompanyId);
+  return <section className="telemetry-dashboard">
+    <header className="telemetry-title">
+      <h1>Telemetri sistem</h1>
+      <p>Pantau CPU, memori, disk, dan jaringan dari agen perusahaan aktif.</p>
+    </header>
+    {companyId ? <CompanyTelemetry key={companyId} companyId={companyId} /> : <p>Memuat konteks perusahaan…</p>}
+  </section>;
+}

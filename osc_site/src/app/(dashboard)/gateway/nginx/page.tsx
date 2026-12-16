@@ -1,0 +1,7 @@
+import { NginxPage } from "@/features/gateway/NginxPage";
+
+export const metadata = { title: "Nginx Reverse Proxy | OmniSight" };
+
+export default function Page() {
+  return <NginxPage />;
+}
