@@ -1,0 +1,52 @@
+name: omnisight-base
+
+services:
+  osc_base:
+    build: .
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 512m
+    environment:
+      POSTGRES_DB: omnisight
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin_password
+      POSTGRES_INITDB_ARGS: --auth-local=peer --auth-host=scram-sha-256
+    secrets: [db_admin_password, db_password]
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks:
+      blackbox:
+        ipv4_address: 172.99.6.1
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -h 127.0.0.1 -U omnisight_user -d omnisight &&
+          psql -XwAt -U postgres -d omnisight -c
+          "SELECT EXISTS (SELECT FROM public.dat_user WHERE is_platform_root)"
+          | grep -qx t
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  pgdata: {}
+
+networks:
+  blackbox:
+    external: true
+    name: blackbox
+
+secrets:
+  db_admin_password:
+    file: ${OMNISIGHT_DB_ADMIN_SECRET_FILE:-../osc_docs/secrets/db_admin_password}
+  db_password:
+    file: ${OMNISIGHT_DB_RUNTIME_SECRET_FILE:-../osc_docs/secrets/db_password}
