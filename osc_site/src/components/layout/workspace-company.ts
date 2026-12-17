@@ -7,6 +7,6 @@ export const WorkspaceCompany = createContext<Company | null>(null);
 
 export function useWorkspaceCompany() {
   const company = useContext(WorkspaceCompany);
-  if (!company) throw new Error("Workspace company unavailable");
+  if (!company) throw new Error("Workspace Company Unavailable");
   return company;
 }

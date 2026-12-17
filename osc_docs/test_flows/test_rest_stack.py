@@ -101,7 +101,41 @@ WHERE action_type = 'platform.tenant_super_admin.create' AND resource_id = '{use
         self.api("PUT", f"/api/v1/companies/{other_company}", 403, data={"company_name": "Perusahaan uji"}, headers=tenant_headers)
         self.api("PUT", f"/api/v1/users/{user_id}", 403, data={"full_name": "Nama uji"}, headers=company_admin_headers)
         self.api("POST", manage_admins, 401, data=account, headers=tenant_headers)
+        self.check_uptime_permissions(company, user_id, tenant_headers)
         self.api("POST", authenticate + "/logout", 204, headers=tenant_headers)
+
+    def check_uptime_permissions(self, company, user_id, headers):
+        company = UUID(company)
+        self.sql(f"""
+UPDATE public.trx_user_company_role SET is_active = false
+WHERE user_id = '{user_id}' AND company_id = '{company}';
+WITH role AS (
+    INSERT INTO public.dat_role (company_id, code, name) VALUES ('{company}', 'UPTIME_TEST', 'Uji Uptime')
+    RETURNING id
+), assignment AS (
+    INSERT INTO public.trx_user_company_role (user_id, company_id, role_id)
+    SELECT '{user_id}', '{company}', role.id FROM role
+    RETURNING role_id
+)
+INSERT INTO public.trx_role_permission (role_id, sub_module_id, can_view)
+SELECT assignment.role_id, s.sub_module_id, true
+FROM assignment CROSS JOIN public.dat_sub_module s WHERE s.sub_code = 'MS01';
+""")
+        monitors = "/api/v1/monitoring/monitors"
+        telemetry = "/api/v1/telemetry/metrics"
+        workspace = "/api/v1/protected/workspace"
+        self.assertEqual(self.api("GET", workspace, 200, headers=headers)["sections"], ["MS01"])
+        self.api("GET", monitors, 403, headers=headers)
+        self.api("GET", telemetry, 200, headers=headers)
+
+        self.sql(f"""
+UPDATE public.trx_role_permission p SET sub_module_id = s.sub_module_id
+FROM public.dat_role r CROSS JOIN public.dat_sub_module s
+WHERE p.role_id = r.id AND r.company_id = '{company}' AND r.code = 'UPTIME_TEST' AND s.sub_code = 'MS02';
+""")
+        self.assertEqual(self.api("GET", workspace, 200, headers=headers)["sections"], ["MS02"])
+        self.api("GET", monitors, 200, headers=headers)
+        self.api("GET", telemetry, 403, headers=headers)
 
     def test_local_auth_platform_scope_and_documents(self):
         self.assertEqual(self.api("GET", "/healthz", 200)["database"], "connected")

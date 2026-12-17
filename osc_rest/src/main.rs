@@ -38,7 +38,7 @@ use osc_rest::{
             nginx_repo::NginxRepository, pam_repo::PamRepository, rbac_repo::RbacRepository,
             settings_repo::SettingsRepository, siem_repo::SiemRepository,
         },
-        security::{mcp::McpCipher, Crypto},
+        security::{hmac::AgentKeys, mcp::McpCipher, Crypto},
     },
     modules::{
         cmdb::{cmdb_router, repository::CmdbRepository, service::CmdbService},
@@ -222,6 +222,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let platform_router = platform.map_or_else(axum::Router::new, |pool| {
         presentation::platform::router(Arc::new(PgPlatform(pool)), security, auth.hris.clone())
     });
+    let telemetry = match telemetry {
+        Some(config) => {
+            let tls = RustlsConfig::from_pem_file(config.tls_cert_file, config.tls_key_file).await?;
+            Some((config.bind, tls, Arc::new(AgentKeys(config.master_key))))
+        }
+        None => None,
+    };
+    let telemetry_keys = telemetry.as_ref().map(|(_, _, keys)| keys.clone());
+
     let app = presentation::router(auth.clone())
         .merge(presentation::workspace::router(auth.clone(), pool.clone()))
         .merge(platform_router)
@@ -287,12 +296,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(siem_router(auth.clone(), rbac.clone(), siem.clone()))
         .merge(cmdb_router(
             auth.clone(),
-            rbac,
+            rbac.clone(),
             Arc::new(CmdbService(Arc::new(CmdbRepository(pool.clone())))),
         ))
         .merge(telemetry_metrics_router(
             auth,
+            rbac,
             Arc::new(PgTelemetryRepository(pool.clone())),
+            telemetry_keys,
         ))
         .merge(health::router(pool.clone()));
     let app = audit_queue
@@ -343,27 +354,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await
     };
 
-    let tls = if let Some(config) = &telemetry {
-        Some(RustlsConfig::from_pem_file(&config.tls_cert_file, &config.tls_key_file).await?)
-    } else {
-        None
-    };
     let retention_repository = monitoring_repository.clone();
     let retention = tokio::spawn(async move { retention_repository.retain_history().await });
     let alert_worker = tokio::spawn(alerts.run());
     let siem_worker = tokio::spawn(siem_worker.run(siem));
     let reporting_worker = tokio::spawn(async move { reporting.run().await });
     let ticketing_worker = tokio::spawn(async move { ticketing.run_sla_worker().await });
-    let server_result = if let (Some(config), Some(tls)) = (telemetry, tls) {
+    let server_result = if let Some((bind, tls, keys)) = telemetry {
         let app = telemetry_router_with_monitoring(
             Receiver {
                 ingest: IngestTelemetryUseCase(Arc::new(PgTelemetryRepository(pool))),
-                agent_id: config.agent_id,
-                key: config.hmac_key,
+                keys,
             },
             monitoring_repository,
         );
-        let https = axum_server::bind_rustls(config.bind, tls)
+        let https = axum_server::bind_rustls(bind, tls)
             .handle(tls_handle)
             .serve(app.into_make_service());
         tokio::try_join!(http, https).map(|_| ())

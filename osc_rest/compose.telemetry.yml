@@ -3,15 +3,14 @@ services:
   osc_rest:
     environment:
       TELEMETRY_BIND: 0.0.0.0:8443
-      TELEMETRY_AGENT_ID: ${OMNISIGHT_AGENT_ID:?Tentukan OMNISIGHT_AGENT_ID}
-      HMAC_SECRET_KEY_FILE: /run/secrets/hmac_key
+      TELEMETRY_MASTER_KEY_FILE: /run/secrets/telemetry_master_key
       TELEMETRY_TLS_CERT_FILE: /run/secrets/telemetry_cert
       TELEMETRY_TLS_KEY_FILE: /run/secrets/telemetry_key
-    secrets: [hmac_key, telemetry_cert, telemetry_key]
+    secrets: [telemetry_master_key, telemetry_cert, telemetry_key]
 
 secrets:
-  hmac_key:
-    file: ${OMNISIGHT_AGENT_HMAC_FILE:-../osc_docs/secrets/hmac_key}
+  telemetry_master_key:
+    file: ${OMNISIGHT_TELEMETRY_MASTER_KEY_FILE:-../osc_docs/secrets/telemetry_master_key}
   telemetry_cert:
     file: ${OMNISIGHT_TELEMETRY_CERT_FILE:-../osc_docs/secrets/telemetry_cert.crt}
   telemetry_key:

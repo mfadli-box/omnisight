@@ -43,7 +43,7 @@ function RoleDirectory({ company }: { company: Company }) {
   const options = result?.options;
   const columns = useMemo<ColumnDef<Role>[]>(() => [
     { accessorKey: "role_code", header: "Kode", cell: ({ row }) => <span className={styles.roleCode}>{row.original.role_code}</span> },
-    { accessorKey: "role_name", header: "Nama role", cell: ({ row }) => <strong>{row.original.role_name}</strong> },
+    { accessorKey: "role_name", header: "Nama Role", cell: ({ row }) => <strong>{row.original.role_name}</strong> },
     { id: "scope", header: "Cakupan", accessorFn: (role) => role.company_id ? company.name : "Global",
       cell: ({ row }) => <BadgeScope local={!!row.original.company_id} company={company} /> },
     { accessorKey: "description", header: "Deskripsi", cell: ({ row }) => row.original.description || "—" },
@@ -59,10 +59,10 @@ function RoleDirectory({ company }: { company: Company }) {
               <ListChecks size={16} aria-hidden="true" /> {role.company_id && options?.can_update ? "Kelola matriks izin" : "Lihat matriks izin"}
             </Dropdown.Item>
             {role.company_id && options?.can_update && <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "edit", role })}>
-              <Pencil size={16} aria-hidden="true" /> Edit metadata role
+              <Pencil size={16} aria-hidden="true" /> Edit Metadata Role
             </Dropdown.Item>}
             {role.company_id && options?.can_delete && <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "delete", role })}>
-              <Trash2 size={16} aria-hidden="true" /> Hapus role
+              <Trash2 size={16} aria-hidden="true" /> Hapus Role
             </Dropdown.Item>}
           </Dropdown.Content></Dropdown.Portal>
         </Dropdown.Root>;
@@ -79,20 +79,20 @@ function RoleDirectory({ company }: { company: Company }) {
     <div className={styles.heading}>
       <div><h1 id="roles-title">Peran & izin</h1><p>{company.name}</p></div>
       {options?.can_create && <button type="button" className={styles.primary} onClick={() => setDialog({ kind: "create" })}>
-        <Plus size={18} aria-hidden="true" /> Tambah role
+        <Plus size={18} aria-hidden="true" /> Tambah Role
       </button>}
     </div>
     <div className={styles.tableCard} aria-busy={!result && !error}>
       {error ? <div className={styles.loadState}><p role="alert">{error}</p>
         <button type="button" className={styles.secondary} onClick={() => setVersion((value) => value + 1)}>Coba lagi</button></div> :
         result ? <DataTable columns={columns} data={result.roles} filename="role" canExport={options?.can_export === true} /> :
-          <p role="status" className={styles.loadState}>Memuat daftar role…</p>}
+          <p role="status" className={styles.loadState}>Memuat daftar Role…</p>}
     </div>
     {dialog && options && (dialog.kind === "matrix" ?
       <PermissionMatrix key={dialog.role.role_id} company={company} role={dialog.role} options={options} onClose={() => setDialog(null)} onSaved={saved} /> :
       <RoleFormDialog company={company} dialog={dialog} onClose={() => setDialog(null)} onSaved={saved} />)}
     {toast && <div className={styles.toast}><Check size={18} aria-hidden="true" /><p role="status">{toast}</p>
-      <button type="button" className={styles.icon} aria-label="Tutup notifikasi" onClick={() => setToast("")}><X size={16} /></button>
+      <button type="button" className={styles.icon} aria-label="Tutup Notifikasi" onClick={() => setToast("")}><X size={16} /></button>
     </div>}
   </section>;
 }

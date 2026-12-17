@@ -6,13 +6,14 @@ Kode sumber acuan dipatok ke commit `8ea61cb3`. Katalog lokal menyimpan komponen
 
 ## Menjalankan di Ubuntu
 
-Jalankan [PostgreSQL](../README.md#menjalankan-basis-data-lokal) dan [REST serta RustFS](../osc_rest/README.md#menjalankan-layanan) terlebih dahulu. Pada volume PostgreSQL baru, bootstrap menerapkan migrasi `site-v1.sql` otomatis. Untuk volume yang sudah ada, bangun ulang image basis data dan terapkan migrasi yang sama dalam transaksi.
+Jalankan [PostgreSQL](../README.md#menjalankan-basis-data-lokal) dan [REST serta RustFS](../osc_rest/README.md#menjalankan-layanan) terlebih dahulu. Pada volume PostgreSQL baru, bootstrap menerapkan `site-v1.sql` dan `navigation-v1.sql`. Untuk volume lama, bangun ulang image basis data dan terapkan kedua berkas dalam satu transaksi sebelum memperbarui REST dan frontend. Uptime memakai izin `MS02` dan menu Telemetri memakai `MS01`.
 
 ```bash
 docker compose -f osc_base/compose.yml up -d --build --wait
 docker compose -f osc_base/compose.yml exec -T osc_base \
   psql -Xw -U postgres -d omnisight -v ON_ERROR_STOP=1 -1 \
-  -f /usr/local/share/omnisight/site-v1.sql
+  -f /usr/local/share/omnisight/site-v1.sql \
+  -f /usr/local/share/omnisight/navigation-v1.sql
 ```
 
 Siapkan kunci enkripsi cookie sesi. Direktori secret lokal diabaikan Git dan kunci hanya dibaca frontend melalui secret Compose.

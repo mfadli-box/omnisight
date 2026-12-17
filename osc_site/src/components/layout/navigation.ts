@@ -14,7 +14,7 @@ export const navigation = [
     { name: "MCP Gateway", icon: Waypoints, href: "/gateway/mcp", codes: ["GW01"] },
     { name: "Reverse Proxy", icon: Network, href: "/gateway/nginx", codes: ["NM01"] },
     { name: "Telemetri", icon: Activity, href: "/telemetry", codes: ["MS01"] },
-    { name: "Uptime", icon: Activity, href: "/monitoring/uptime", codes: ["MS01"] },
+    { name: "Uptime", icon: Activity, href: "/monitoring/uptime", codes: ["MS02"] },
     { name: "Aset Toko", icon: Database, href: "/cmdb/stores", codes: ["AM05", "CMDB02"] },
     { name: "Sesi PAM", icon: KeyRound, href: "/pam/sessions", codes: ["PM01"] },
   ]},

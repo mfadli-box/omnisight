@@ -48,12 +48,12 @@ export function AreaFormDialog({ company, record, close, saved, notifyError }: P
     }
   });
 
-  return <SettingsDialog title={record ? "Edit area" : "Tambah area"} description={company.name} busy={isSubmitting} close={close}>
+  return <SettingsDialog title={record ? "Edit Area" : "Tambah Area"} description={company.name} busy={isSubmitting} close={close}>
     <form className={styles.form} noValidate onSubmit={submit} aria-busy={isSubmitting}>
       <fieldset disabled={isSubmitting}>
-        <TextField id="area-code" label="Kode area" placeholder="CKU-BAL" maxLength={32} required autoComplete="off"
+        <TextField id="area-code" label="Kode Area" placeholder="XXX" maxLength={32} required autoComplete="off"
           error={errors.area_code?.message} {...register("area_code")} />
-        <TextField id="area-name" label="Nama area" placeholder="Circle K Utama Bali" maxLength={160} required
+        <TextField id="area-name" label="Nama Area" placeholder="Nama Area" maxLength={160} required
           error={errors.area_name?.message} {...register("area_name")} />
         <ActiveField {...register("is_active")} />
       </fieldset>

@@ -24,7 +24,7 @@ export function RoleDialog({ title, description, busy, wide, onClose, children }
       <Dialog.Content className={wide ? `${styles.dialog} ${styles.wide}` : styles.dialog}>
         <div className={styles.dialogHeading}>
           <div><Dialog.Title>{title}</Dialog.Title><Dialog.Description>{description}</Dialog.Description></div>
-          <Dialog.Close asChild><button type="button" className={styles.icon} aria-label="Tutup dialog" disabled={busy}>
+          <Dialog.Close asChild><button type="button" className={styles.icon} aria-label="Tutup Dialog" disabled={busy}>
             <X size={20} aria-hidden="true" />
           </button></Dialog.Close>
         </div>
@@ -52,7 +52,7 @@ function writeRole(company: Company, method: "POST" | "PUT" | "DELETE", roleId?:
 export function RoleFormDialog({ dialog, company, onClose, onSaved }: Props) {
   const existing = "role" in dialog ? dialog.role : undefined;
   const deleting = dialog.kind === "delete";
-  const title = deleting ? "Hapus role" : existing ? "Edit metadata role" : "Tambah role";
+  const title = deleting ? "Hapus Role" : existing ? "Edit Metadata Role" : "Tambah Role";
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const form = useForm<RoleFormValues>({
@@ -94,11 +94,11 @@ export function RoleFormDialog({ dialog, company, onClose, onSaved }: Props) {
     <form noValidate onSubmit={deleting ? (event) => { event.preventDefault(); void remove(); } : save}>
       {deleting ? <p className={styles.message}>Role ini beserta matriks izinnya akan dihapus dari perusahaan aktif.</p> :
         <fieldset disabled={isSubmitting} className={styles.form}>
-          <label className={styles.field}>Nama role
+          <label className={styles.field}>Nama Role
             <input autoFocus aria-invalid={!!errors.role_name} {...form.register("role_name")} />
             {errors.role_name && <span className={styles.fieldError}>{errors.role_name.message}</span>}
           </label>
-          <label className={styles.field}>Kode role
+          <label className={styles.field}>Kode Role
             <input autoComplete="off" aria-invalid={!!errors.role_code} {...form.register("role_code")} />
             {errors.role_code && <span className={styles.fieldError}>{errors.role_code.message}</span>}
           </label>
@@ -114,7 +114,7 @@ export function RoleFormDialog({ dialog, company, onClose, onSaved }: Props) {
         <button className={deleting ? styles.danger : styles.primary} type="submit"
           disabled={busy || (!deleting && !!existing && !isDirty)}>
           {busy && <LoaderCircle size={16} className="spin" aria-hidden="true" />}
-          {busy ? "Memproses…" : deleting ? "Konfirmasi hapus" : existing ? "Simpan perubahan" : "Tambah role"}
+          {busy ? "Memproses…" : deleting ? "Konfirmasi Hapus" : existing ? "Simpan Perubahan" : "Tambah Role"}
         </button>
       </div>
     </form>

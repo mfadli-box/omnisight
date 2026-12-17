@@ -12,7 +12,9 @@ OMNISIGHT_RUNTIME_PASSWORD="$runtime_password" \
         --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
         --file /usr/local/share/omnisight/final-v1.sql \
         --file /usr/local/share/omnisight/platform-v1.sql \
-        --file /usr/local/share/omnisight/site-v1.sql --file - <<'SQL'
+        --file /usr/local/share/omnisight/site-v1.sql \
+        --file /usr/local/share/omnisight/navigation-v1.sql \
+        --file /usr/local/share/omnisight/agent-identity-v1.sql --file - <<'SQL'
 \getenv runtime_password OMNISIGHT_RUNTIME_PASSWORD
 ALTER ROLE omnisight_user PASSWORD :'runtime_password';
 \unset runtime_password

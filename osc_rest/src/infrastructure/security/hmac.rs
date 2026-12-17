@@ -1,8 +1,22 @@
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 use uuid::{Uuid, Variant};
+use zeroize::Zeroizing;
 
 const WINDOW_SECONDS: u64 = 300;
+
+pub struct AgentKeys(pub Zeroizing<Vec<u8>>);
+
+impl AgentKeys {
+    pub fn derive(&self, company: Uuid, version: Uuid, agent_id: &str) -> Zeroizing<String> {
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.0).expect("HMAC accepts any key length");
+        mac.update(b"omnisight.telemetry.agent.v1\0");
+        mac.update(company.as_bytes());
+        mac.update(version.as_bytes());
+        mac.update(agent_id.as_bytes());
+        Zeroizing::new(hex::encode(mac.finalize().into_bytes()))
+    }
+}
 
 pub struct TelemetrySignature<'a> {
     pub agent_id: &'a str,

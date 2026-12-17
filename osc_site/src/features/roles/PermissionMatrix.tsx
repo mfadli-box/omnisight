@@ -102,25 +102,25 @@ function MatrixEditor({ company, role, options, onClose, onSaved, rows }: Props 
         body: JSON.stringify({ permissions }),
       });
       permissionListSchema.parse(result);
-      onSaved("Matriks izin tersimpan.");
+      onSaved("Matriks Izin Tersimpan.");
     } catch (error) {
       setError(roleError(error));
       setConfirmation(null);
     } finally { setBusy(false); }
   }
 
-  return <RoleDialog title="Matriks izin" description={description} wide busy={busy} onClose={close}>
+  return <RoleDialog title="Matriks Izin" description={description} wide busy={busy} onClose={close}>
     {readonly && <p className={styles.message} role="status">{unknown
       ? "Katalog submodul berubah. Muat ulang daftar role sebelum mengedit."
       : "Mode lihat."}</p>}
-    <TableFrame className={styles.matrixScroll} tableClassName={styles.matrix} label="Matriks izin">
+    <TableFrame className={styles.matrixScroll} tableClassName={styles.matrix} label="Matriks Izin">
         <thead><tr>
-          <th scope="col">Modul dan submodul</th>
+          <th scope="col">Modul dan Sub-Modul</th>
           {actions.map(([key, title, bit]) => {
             const allowed = catalog.filter(({ id }) => readonly || ((grantable.get(id) ?? 0) & bit) !== 0).map(({ id }) => id);
             const selected = allowed.filter((id) => ((draft.get(id) ?? 0) & bit) !== 0).length;
             return <th scope="col" key={key}>
-              <div className={styles.columnHeading}>{title}<Checkbox label={`Pilih semua ${title}`}
+              <div className={styles.columnHeading}>{title}<Checkbox label={`Pilih Semua ${title}`}
                 checked={allowed.length > 0 && selected === allowed.length} partial={selected > 0 && selected < allowed.length}
                 disabled={!ready || !allowed.length} onChange={(value) => toggle(allowed, bit, value)} /></div>
             </th>;
@@ -145,7 +145,7 @@ function MatrixEditor({ company, role, options, onClose, onSaved, rows }: Props 
               </button>
             </th></tr>
             <tr id={`module-detail-${module.code}`} hidden={!expanded || module.submodules.length > 0}>
-              <td colSpan={7} className={styles.moduleEmpty}>Belum ada submodul.</td>
+              <td colSpan={7} className={styles.moduleEmpty}>Belum ada Sub-Modul.</td>
             </tr>
             {module.submodules.map((submodule) => {
               const bits = draft.get(submodule.id) ?? 0;
@@ -159,7 +159,7 @@ function MatrixEditor({ company, role, options, onClose, onSaved, rows }: Props 
                     disabled={!ready || (allowed & bit) === 0}
                     onChange={(value) => toggle([submodule.id], bit, value)} />
                 </td>)}
-                <td><Checkbox label={`Pilih semua untuk ${submodule.code}`} checked={!!total && selection === total}
+                <td><Checkbox label={`Pilih Semua untuk ${submodule.code}`} checked={!!total && selection === total}
                   partial={selection !== 0 && selection !== total} disabled={!ready || !allowed}
                   onChange={(value) => toggle([submodule.id], allActions, value)} /></td>
               </tr>;
@@ -178,12 +178,12 @@ function MatrixEditor({ company, role, options, onClose, onSaved, rows }: Props 
         <button type="button" className={confirmation === "save" ? styles.primary : styles.danger} disabled={busy}
           onClick={confirmation === "save" ? save : onClose}>
           {busy && <LoaderCircle size={16} className="spin" aria-hidden="true" />}
-          {busy ? "Menyimpan…" : confirmation === "save" ? "Konfirmasi simpan" : "Buang perubahan"}
+          {busy ? "Menyimpan…" : confirmation === "save" ? "Konfirmasi Simpan" : "Buang Perubahan"}
         </button>
       </> : <>
         <button type="button" className={styles.secondary} onClick={close}>Tutup</button>
         {!readonly && <button type="button" className={styles.primary} disabled={!dirty || draft.size > maxRows}
-          onClick={() => setConfirmation("save")}><Save size={16} aria-hidden="true" /> Simpan matriks izin</button>}
+          onClick={() => setConfirmation("save")}><Save size={16} aria-hidden="true" /> Simpan Matriks Izin</button>}
       </>}
     </div>
   </RoleDialog>;
@@ -205,9 +205,9 @@ export function PermissionMatrix(props: Props) {
 
   if (loaded?.attempt === retry && "rows" in loaded) return <MatrixEditor {...props} rows={loaded.rows} />;
   const error = loaded?.attempt === retry && "error" in loaded ? loaded.error : undefined;
-  return <RoleDialog title="Matriks izin" description={role.role_name} busy={false} onClose={onClose} wide>
+  return <RoleDialog title="Matriks Izin" description={role.role_name} busy={false} onClose={onClose} wide>
     {error ? <><p className={styles.formError} role="alert">{error}</p>
-      <button type="button" className={styles.secondary} onClick={() => setRetry((value) => value + 1)}>Coba lagi</button></> :
-      <p className={styles.message} role="status">Memuat izin role…</p>}
+      <button type="button" className={styles.secondary} onClick={() => setRetry((value) => value + 1)}>Coba Lagi</button></> :
+      <p className={styles.message} role="status">Memuat Izin Role…</p>}
   </RoleDialog>;
 }

@@ -47,6 +47,32 @@ Skrip inisialisasi membuat bucket `dms` dan `reports`, lalu menyiapkan akun IAM 
 - REST mengikat token ke perusahaan dan sesi aktif. Akses menu mengikuti matriks izin, sedangkan akses area mengikuti cakupan modul dan penugasan pengguna.
 - `GET /api/v1/protected/workspace` mengembalikan keanggotaan perusahaan aktif dan kode submodul yang dapat dilihat di perusahaan dalam sesi. Frontend memakai respons ini untuk pemilih perusahaan dan navigasi.
 
+## Identitas agen telemetri
+
+`GET /api/v1/telemetry/metrics` memerlukan izin lihat `MS01`. Daftar agen dibatasi ke perusahaan sesi dan memuat `server_id`, `credential_active`, status, dan `last_seen_at`. Parameter `agent_id` memilih riwayat sampel dari agen di perusahaan yang sama. Pengelolaan monitor dan Uptime memakai izin `MS02`.
+
+Aktifkan `compose.telemetry.yml` dengan TLS listener dan rahasia master terpisah di `osc_docs/secrets/telemetry_master_key`. Buat nilainya dengan `openssl rand -base64 32` dan lindungi direktori seperti pada penyiapan secret REST. Gunakan master yang sama pada replika REST dan simpan salinan pemulihannya. Setiap agen hanya menerima nilai `hmac_key` miliknya. PostgreSQL menyimpan versi kredensial, sementara REST menurunkan kunci dari master, perusahaan, ID agen, dan versi tersebut.
+
+Gunakan token tenant, `X-Company-ID`, dan jalur HTTPS yang dipercaya untuk ketiga operasi berikut. Pilih `server_id` dari inventaris perusahaan tersebut.
+
+| Operasi | Route | Izin `MS01` | Input dan hasil |
+| --- | --- | --- | --- |
+| Registrasi | `POST /api/v1/telemetry/agents` | Tambah | Body `agent_id` dan `server_id`. Respons `201` memuat `hmac_key`. ID agen unik dengan 1–128 karakter huruf ASCII, angka, `_`, atau `-`. |
+| Rotasi atau penerbitan untuk agen lama | `POST /api/v1/telemetry/agents/{agent_id}/rotate` | Ubah | Body `server_id`. Untuk agen yang sudah terikat, gunakan server yang sama. Respons `200` memuat kunci baru dan kunci sebelumnya langsung ditolak. |
+| Cabut | `DELETE /api/v1/telemetry/agents/{agent_id}` | Hapus | Respons `204`. Kredensial dicabut, status menjadi offline, dan riwayat tetap tersedia. |
+
+Simpan `hmac_key` langsung sebagai secret agen. Nilainya dikembalikan saat penerbitan atau rotasi. Audit menyimpan identitas operasi tanpa kunci.
+
+Volume baru memasang [migrasi identitas agen](../osc_base/migrations/agent-identity-v1.sql) saat bootstrap. Pada volume lama, terapkan migrasi satu kali dari root repositori sebelum memperbarui REST.
+
+```bash
+docker compose -f osc_base/compose.yml exec -T osc_base \
+  psql -Xw -U postgres -d omnisight -v ON_ERROR_STOP=1 --single-transaction \
+  < osc_base/migrations/agent-identity-v1.sql
+```
+
+Siapkan server dan rahasia master sebelum pergantian listener. Terbitkan kredensial lewat rotasi untuk setiap agen lama, pasang kunci yang diterima, lalu restart agen. Kunci HMAC lama akan berhenti berlaku pada listener baru. [Konfigurasi agen](../osc_auto/README.md#telemetri-docker)
+
 ## Mengaktifkan administrator platform
 
 Volume PostgreSQL baru memasang [fungsi platform](../osc_base/migrations/platform-v1.sql) saat bootstrap. Untuk volume lama, migrasi `role-sa-v1.sql` mempertahankan role global `SUPER_ADMIN` dan `COMPANY_ADMIN` beserta penugasannya, mengganti kodenya menjadi `SA` dan `CA`, serta menghapus role lain. Cadangkan katalog role, matriks izin, dan penugasan sebelum menerapkan migrasi. Jalankan migrasi dan fungsi platform dalam satu transaksi sebelum menjalankan versi REST terbaru.

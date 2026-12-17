@@ -3,13 +3,14 @@ use std::sync::Arc;
 use axum::{
     extract::DefaultBodyLimit,
     middleware,
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
     Extension, Router,
 };
 
 use crate::{
     application::{rbac::RbacService, AuthService},
     domain::entities::rbac::{Action, Section},
+    infrastructure::security::hmac::AgentKeys,
     presentation::{
         middleware::{audit::MetadataOnly, tenant::tenant_middleware},
         no_store,
@@ -18,7 +19,7 @@ use crate::{
 };
 
 use super::{
-    handlers, repository::MonitoringRepository, telemetry_handlers,
+    agent_management, handlers, repository::MonitoringRepository, telemetry_handlers,
     telemetry_repository::PgTelemetryRepository,
 };
 
@@ -27,7 +28,7 @@ pub fn monitoring_router(
     rbac: Arc<RbacService>,
     repository: Arc<MonitoringRepository>,
 ) -> Router {
-    let guard = |method, action| guard_permission(&rbac, method, Section::Monitoring, action);
+    let guard = |method, action| guard_permission(&rbac, method, Section::Uptime, action);
     let routes = Router::new()
         .route(
             "/api/v1/monitoring/monitors",
@@ -88,14 +89,42 @@ pub fn telemetry_router_with_monitoring(
 
 pub fn telemetry_metrics_router(
     auth: Arc<AuthService>,
+    rbac: Arc<RbacService>,
     repository: Arc<PgTelemetryRepository>,
+    keys: Option<Arc<AgentKeys>>,
 ) -> Router {
-    Router::new()
+    let guard = |method, action| guard_permission(&rbac, method, Section::Telemetry, action);
+    let mut routes = Router::new()
         .route(
             "/api/v1/telemetry/metrics",
-            get(telemetry_handlers::metrics),
+            guard(get(telemetry_handlers::metrics), Action::View),
         )
-        .route_layer(middleware::from_fn_with_state(auth, tenant_middleware))
+        .route_layer(middleware::from_fn_with_state(
+            auth.clone(),
+            tenant_middleware,
+        ));
+    if let Some(keys) = keys {
+        let management = Router::new()
+            .route(
+                "/api/v1/telemetry/agents",
+                guard(post(agent_management::register), Action::Create),
+            )
+            .route(
+                "/api/v1/telemetry/agents/{agent_id}/rotate",
+                guard(post(agent_management::rotate), Action::Update),
+            )
+            .route(
+                "/api/v1/telemetry/agents/{agent_id}",
+                guard(delete(agent_management::revoke), Action::Delete),
+            );
+        let management = with_protection(management, auth.clone())
+            .layer(Extension(keys))
+            .layer(Extension(MetadataOnly))
+            .layer(DefaultBodyLimit::max(1024));
+        routes = routes.merge(management);
+    }
+    routes
+        .layer(Extension(repository))
         .layer(middleware::from_fn(no_store))
-        .with_state(repository)
+        .with_state(auth)
 }

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use uuid::Uuid;
 
 pub enum IngestError {
     Unauthorized,
@@ -12,13 +13,21 @@ pub enum IngestError {
 
 pub struct AuthenticatedSample<'a> {
     pub agent_id: &'a str,
-    pub nonce: &'a str,
+    pub identity: AgentIdentity,
+    pub nonce: String,
     pub expires_at: i64,
-    pub require_registration: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct AgentIdentity {
+    pub company_id: Uuid,
+    pub credential_version: Uuid,
 }
 
 #[async_trait]
 pub trait TelemetryRepository: Send + Sync {
+    async fn identity(&self, agent_id: &str) -> Result<Option<AgentIdentity>, IngestError>;
+
     async fn record(
         &self,
         sample: AuthenticatedSample<'_>,
@@ -53,6 +62,7 @@ impl IngestTelemetryUseCase {
         &self,
         sample: AuthenticatedSample<'_>,
         body: &[u8],
+        validate_metrics: bool,
     ) -> Result<(), IngestError> {
         let mut fields: Map<String, Value> =
             serde_json::from_slice(body).map_err(|_| IngestError::InvalidPayload)?;
@@ -62,8 +72,9 @@ impl IngestTelemetryUseCase {
         // Atribusi tenant berasal dari registry.
         fields.remove("company_id");
         fields.remove("area_id");
+        fields.remove("server_id");
         let payload = Value::Object(fields);
-        if sample.require_registration {
+        if validate_metrics {
             let metrics =
                 Metrics::deserialize(&payload).map_err(|_| IngestError::InvalidPayload)?;
             if !(0.0..=100.0).contains(&metrics.cpu)
@@ -75,4 +86,12 @@ impl IngestTelemetryUseCase {
         }
         self.0.record(sample, &payload).await
     }
+}
+
+pub(crate) fn valid_agent_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }

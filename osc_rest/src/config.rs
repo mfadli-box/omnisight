@@ -44,8 +44,7 @@ pub enum DatabaseConfig {
 
 pub struct TelemetryConfig {
     pub bind: SocketAddr,
-    pub agent_id: String,
-    pub hmac_key: Zeroizing<Vec<u8>>,
+    pub master_key: Zeroizing<Vec<u8>>,
     pub tls_cert_file: PathBuf,
     pub tls_key_file: PathBuf,
 }
@@ -203,29 +202,13 @@ fn load_telemetry() -> io::Result<Option<TelemetryConfig>> {
     let Some(bind) = optional("TELEMETRY_BIND")? else {
         return Ok(None);
     };
-    let key = match optional("HMAC_SECRET_KEY_FILE")? {
-        Some(path) => {
-            let value = read_secret(&path, "HMAC_SECRET_KEY_FILE")?;
-            Zeroizing::new(value.trim().as_bytes().to_vec())
-        }
-        None => match explicit_secret("HMAC_SECRET_KEY")? {
-            Some(value) => Zeroizing::new(value.as_bytes().to_vec()),
-            None => {
-                let value = required_secret("TELEMETRY_HMAC_KEY", None, "/run/secrets/hmac_key")?;
-                Zeroizing::new(value.trim().as_bytes().to_vec())
-            }
-        },
-    };
-    if !(32..=4096).contains(&key.len()) {
-        return Err(io::Error::other("invalid telemetry key length"));
-    }
+    let key = required_secret("TELEMETRY_MASTER_KEY", None, "/run/secrets/telemetry_master_key")?;
 
     Ok(Some(TelemetryConfig {
         bind: bind
             .parse()
             .map_err(|_| io::Error::other("invalid TELEMETRY_BIND"))?,
-        agent_id: required("TELEMETRY_AGENT_ID")?,
-        hmac_key: key,
+        master_key: decode_key(&key, "TELEMETRY_MASTER_KEY", 32..=32)?,
         tls_cert_file: required("TELEMETRY_TLS_CERT_FILE")?.into(),
         tls_key_file: required("TELEMETRY_TLS_KEY_FILE")?.into(),
     }))

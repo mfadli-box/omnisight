@@ -10,14 +10,17 @@ use hmac::{Hmac, Mac};
 use osc_rest::{
     application::{rbac::RbacService, AuthService},
     infrastructure::{
-        hris_client::HrisClientImpl, postgres::PgAuthRepository,
-        repositories::rbac_repo::RbacRepository, security::Crypto,
+        hris_client::HrisClientImpl,
+        postgres::PgAuthRepository,
+        repositories::rbac_repo::RbacRepository,
+        security::{hmac::AgentKeys, Crypto},
     },
     modules::monitoring::{
         ingest::IngestTelemetryUseCase,
         model::{CreateMonitorRequest, MonitorDTO, MonitorStats},
         monitoring_router,
         repository::MonitoringRepository,
+        telemetry_metrics_router,
         telemetry_repository::PgTelemetryRepository,
         telemetry_router_with_monitoring, Receiver,
     },
@@ -39,6 +42,8 @@ const TARGETS: &str = "/api/v1/monitoring/telemetry/targets";
 const INGEST: &str = "/api/v1/monitoring/telemetry/ingest";
 const AGENT: &str = "monitoring-test-agent";
 const KEY: [u8; 32] = [37; 32];
+const METRICS: &str = "/api/v1/telemetry/metrics";
+const REGISTRY: &str = "/api/v1/telemetry/agents";
 
 fn definition() -> Value {
     json!({"name":"Status", "type":"https", "target_url":"https://status.example.test/health",
@@ -82,17 +87,24 @@ fn monitoring_validates_targets_and_empty_metrics() {
     assert_eq!(stats.average_response_time_ms, None);
 }
 
-fn machine_request(path: &str, signed_path: &str, nonce: &str, body: &Value) -> Request<Body> {
+fn machine_request(
+    agent: &str,
+    key: &str,
+    path: &str,
+    signed_path: &str,
+    nonce: &str,
+    body: &Value,
+) -> Request<Body> {
     let body = body.to_string();
     let digest = hex::encode(Sha256::digest(body.as_bytes()));
     let timestamp = Utc::now().timestamp();
-    let mut mac = Hmac::<Sha256>::new_from_slice(&KEY).unwrap();
+    let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).unwrap();
     mac.update(
-        format!("v1\n{AGENT}\nPOST\n{signed_path}\n{timestamp}\n{nonce}\n{digest}").as_bytes(),
+        format!("v1\n{agent}\nPOST\n{signed_path}\n{timestamp}\n{nonce}\n{digest}").as_bytes(),
     );
     let signature = hex::encode(mac.finalize().into_bytes());
     Request::post(path)
-        .header("x-agent-id", AGENT)
+        .header("x-agent-id", agent)
         .header("x-agent-timestamp", timestamp)
         .header("x-agent-nonce", nonce)
         .header("authorization", format!("HMAC-SHA256 {signature}"))
@@ -115,34 +127,302 @@ async fn agent_request(app: &Router, req: Request<Body>, expected: StatusCode) -
     }
 }
 
-fn agent_router(runtime: &PgPool) -> Router {
+fn agent_router(runtime: &PgPool, keys: Arc<AgentKeys>) -> Router {
     telemetry_router_with_monitoring(
         Receiver {
             ingest: IngestTelemetryUseCase(Arc::new(PgTelemetryRepository(runtime.clone()))),
-            agent_id: AGENT.to_owned(),
-            key: Zeroizing::new(KEY.to_vec()),
+            keys,
         },
         Arc::new(MonitoringRepository(runtime.clone())),
     )
 }
 
-#[tokio::test]
-async fn monitoring_agent_signature_is_bound_to_request_path() {
-    let runtime = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
-    runtime.close().await;
-    let app = agent_router(&runtime);
+async fn check_telemetry_view_permission(admin: &PgPool, app: &Router, security: &Crypto) {
+    let user: Uuid = sqlx::query_scalar(
+        "INSERT INTO public.dat_user (username, display_name)
+        VALUES ('monitoring-view-fixture', 'Monitoring View') RETURNING id",
+    )
+    .fetch_one(admin)
+    .await
+    .unwrap();
+    let role: Uuid = sqlx::query_scalar(
+        "INSERT INTO public.dat_role (company_id, code, name)
+        VALUES ($1, 'MONITORING_VIEW', 'Monitoring View') RETURNING id",
+    )
+    .bind(WEST)
+    .fetch_one(admin)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO public.trx_user_company_access (user_id, company_id) VALUES ($1, $2)")
+        .bind(user)
+        .bind(WEST)
+        .execute(admin)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO public.trx_user_company_role (user_id, company_id, role_id) VALUES ($1, $2, $3)")
+        .bind(user).bind(WEST).bind(role).execute(admin).await.unwrap();
+    sqlx::query(
+        "INSERT INTO public.trx_role_permission (role_id, sub_module_id, can_view)
+        SELECT $1, sub_module_id, true FROM public.dat_sub_module WHERE sub_code = 'MS02'",
+    )
+    .bind(role)
+    .execute(admin)
+    .await
+    .unwrap();
+    let session = token(admin, security, WEST, user).await;
+    request(
+        app,
+        Method::GET,
+        METRICS,
+        &session,
+        WEST,
+        Value::Null,
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    request(
+        app,
+        Method::GET,
+        MONITORS,
+        &session,
+        WEST,
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    sqlx::query(
+        "UPDATE public.trx_role_permission SET sub_module_id = (
+        SELECT sub_module_id FROM public.dat_sub_module WHERE sub_code = 'MS01'
+    ) WHERE role_id = $1",
+    )
+    .bind(role)
+    .execute(admin)
+    .await
+    .unwrap();
+    request(
+        app,
+        Method::GET,
+        METRICS,
+        &session,
+        WEST,
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    request(
+        app,
+        Method::GET,
+        MONITORS,
+        &session,
+        WEST,
+        Value::Null,
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    request(
+        app,
+        Method::POST,
+        REGISTRY,
+        &session,
+        WEST,
+        json!({"agent_id":"read-only", "server_id":Uuid::new_v4()}),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+}
+
+async fn check_agent_identity(
+    admin: &PgPool,
+    app: &Router,
+    agents: &Router,
+    west: &str,
+    hq: &str,
+) -> String {
+    let west_server = Uuid::new_v4();
+    let hq_server = Uuid::new_v4();
+    sqlx::query("INSERT INTO public.dat_server (server_id, company_id, hostname, ip_address)
+                VALUES ($1, $2, 'west-agent-fixture', '192.0.2.1'), ($3, $4, 'hq-agent-fixture', '192.0.2.2')")
+        .bind(west_server).bind(WEST).bind(hq_server).bind(HQ).execute(admin).await.unwrap();
+
+    let rotate = format!("{REGISTRY}/{AGENT}/rotate");
+    let hq_agent = "monitoring-hq-agent";
+    let legacy = "/api/v1/agent/telemetry";
+    request(
+        app,
+        Method::POST,
+        REGISTRY,
+        west,
+        WEST,
+        json!({"agent_id":AGENT, "server_id":hq_server}),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    let a = request(
+        app,
+        Method::POST,
+        REGISTRY,
+        west,
+        WEST,
+        json!({"agent_id":AGENT, "server_id":west_server}),
+        StatusCode::CREATED,
+    )
+    .await;
+    let b = request(
+        app,
+        Method::POST,
+        REGISTRY,
+        hq,
+        HQ,
+        json!({"agent_id":hq_agent, "server_id":hq_server}),
+        StatusCode::CREATED,
+    )
+    .await;
+    let key_a = a["hmac_key"].as_str().unwrap();
+    let key_b = b["hmac_key"].as_str().unwrap();
+    assert!(key_a != key_b);
+    assert_eq!(a["server_id"], west_server.to_string());
+
+    let send = |id: &str, key: &str, nonce: &str| {
+        machine_request(
+            id,
+            key,
+            legacy,
+            legacy,
+            nonce,
+            &json!({"agent_id":id, "company_id":HQ}),
+        )
+    };
+    let shared_nonce = nonce();
+    tokio::join!(
+        agent_request(
+            agents,
+            send(AGENT, key_a, &shared_nonce),
+            StatusCode::NO_CONTENT
+        ),
+        agent_request(
+            agents,
+            send(hq_agent, key_b, &shared_nonce),
+            StatusCode::NO_CONTENT
+        ),
+    );
     agent_request(
-        &app,
-        machine_request(TARGETS, INGEST, &nonce(), &json!({"allowed": []})),
+        agents,
+        send(hq_agent, key_a, &nonce()),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
+    let foreign = format!("{METRICS}?agent_id={hq_agent}");
+    request(
+        app,
+        Method::GET,
+        &foreign,
+        west,
+        WEST,
+        Value::Null,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    let inventory = request(
+        app,
+        Method::GET,
+        METRICS,
+        west,
+        WEST,
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    let listed = inventory["agents"].as_array().unwrap();
+    assert!(listed
+        .iter()
+        .any(|row| row["agent_id"] == AGENT && row["server_id"] == west_server.to_string()));
+    assert!(listed
+        .iter()
+        .all(|row| row["agent_id"] != hq_agent && row.get("hmac_key").is_none()));
+    request(
+        app,
+        Method::POST,
+        &rotate,
+        hq,
+        HQ,
+        json!({"server_id":hq_server}),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    let rotated = request(
+        app,
+        Method::POST,
+        &rotate,
+        west,
+        WEST,
+        json!({"server_id":west_server}),
+        StatusCode::OK,
+    )
+    .await;
+    let key_rotated = rotated["hmac_key"].as_str().unwrap();
+    assert!(key_rotated != key_a);
+    agent_request(
+        agents,
+        send(AGENT, key_a, &nonce()),
         StatusCode::UNAUTHORIZED,
     )
     .await;
     agent_request(
-        &app,
-        machine_request(INGEST, INGEST, &nonce(), &json!({"checks": []})),
-        StatusCode::BAD_REQUEST,
+        agents,
+        send(AGENT, key_rotated, &nonce()),
+        StatusCode::NO_CONTENT,
     )
     .await;
+    let revoke = format!("{REGISTRY}/{hq_agent}");
+    request(
+        app,
+        Method::DELETE,
+        &revoke,
+        west,
+        WEST,
+        Value::Null,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    request(
+        app,
+        Method::DELETE,
+        &revoke,
+        hq,
+        HQ,
+        Value::Null,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    agent_request(
+        agents,
+        send(hq_agent, key_b, &nonce()),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
+    let inventory = request(
+        app,
+        Method::GET,
+        METRICS,
+        hq,
+        HQ,
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    assert!(inventory["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["agent_id"] == hq_agent
+            && row["status"] == "OFFLINE"
+            && row["credential_active"] == false));
+    let audit: i64 = sqlx::query_scalar("SELECT count(*) FROM public.log_audit_trail
+        WHERE module_code = 'MS01' AND resource_id IN ($1, $2)
+        AND (new_state IS NULL OR new_state = jsonb_build_object('server_id', new_state->'server_id'))")
+        .bind(AGENT).bind(hq_agent).fetch_one(admin).await.unwrap();
+    assert_eq!(audit, 4);
+    key_rotated.to_owned()
 }
 
 #[tokio::test]
@@ -163,27 +443,43 @@ async fn monitoring_postgres_routes_ingestion_metrics_and_retention() {
         sessions: auth_repo,
         security: security.clone(),
     });
+    let rbac = Arc::new(RbacService {
+        store: Arc::new(RbacRepository(runtime.clone())),
+        passwords: security.clone(),
+    });
+    let keys = Arc::new(AgentKeys(Zeroizing::new(KEY.to_vec())));
     let app = monitoring_router(
-        auth,
-        Arc::new(RbacService {
-            store: Arc::new(RbacRepository(runtime.clone())),
-            passwords: security.clone(),
-        }),
+        auth.clone(),
+        rbac.clone(),
         Arc::new(MonitoringRepository(runtime.clone())),
-    );
-    let agents = agent_router(&runtime);
-    sqlx::query(
-        "INSERT INTO public.dat_agent (agent_id, company_id) VALUES ($1, $2)
-        ON CONFLICT (agent_id) DO NOTHING",
     )
-    .bind(AGENT)
-    .bind(WEST)
-    .execute(&admin)
-    .await
-    .unwrap();
+    .merge(telemetry_metrics_router(
+        auth,
+        rbac,
+        Arc::new(PgTelemetryRepository(runtime.clone())),
+        Some(keys.clone()),
+    ));
+    let agents = agent_router(&runtime, keys);
 
     let west = token(&admin, &security, WEST, ADMIN).await;
     let hq = token(&admin, &security, HQ, ADMIN).await;
+    check_telemetry_view_permission(&admin, &app, &security).await;
+    let agent_key = check_agent_identity(&admin, &app, &agents, &west, &hq).await;
+    let machine_request = |path: &str, signed_path: &str, nonce: &str, body: &Value| {
+        machine_request(AGENT, &agent_key, path, signed_path, nonce, body)
+    };
+    agent_request(
+        &agents,
+        machine_request(TARGETS, INGEST, &nonce(), &json!({"allowed": []})),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
+    agent_request(
+        &agents,
+        machine_request(INGEST, INGEST, &nonce(), &json!({"checks": []})),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
     let input = definition();
     let model = request(
         &app,

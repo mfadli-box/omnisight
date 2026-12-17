@@ -7,11 +7,7 @@ use axum::{
 };
 use chrono::{DateTime, TimeDelta, Utc};
 use osc_rest::{
-    application::{
-        rbac::RbacService,
-        use_cases::alert::AlertService,
-        AuthService,
-    },
+    application::{rbac::RbacService, use_cases::alert::AlertService, AuthService},
     infrastructure::{
         connectors::webhook::WebhookConnector,
         hris_client::HrisClientImpl,
@@ -115,13 +111,20 @@ async fn monitor_sample(pool: &PgPool, monitor: Uuid, at: DateTime<Utc>, millis:
 
 async fn system_sample(pool: &PgPool, agent: &str, cpu: u64) {
     let nonce = Uuid::new_v4().simple().to_string().repeat(2);
-    PgTelemetryRepository(pool.clone())
+    let repository = PgTelemetryRepository(pool.clone());
+    let identity = repository
+        .identity(agent)
+        .await
+        .ok()
+        .flatten()
+        .expect("agent fixture");
+    repository
         .record(
             AuthenticatedSample {
                 agent_id: agent,
-                nonce: &nonce,
+                identity,
+                nonce,
                 expires_at: Utc::now().timestamp() + 30,
-                require_registration: true,
             },
             &json!({"agent_id":agent, "cpu_percent":cpu, "memory_total_bytes":4096}),
         )
@@ -159,12 +162,18 @@ async fn alert_postgres_evaluates_both_sources_and_queues_tenant_scoped_notifica
         VALUES ($1,'Monitor alert','https','https://health.example.test',20,5) RETURNING monitor_id")
         .bind(WEST).fetch_one(&admin).await.unwrap();
     let agent = format!("alert-test-{}", Uuid::new_v4().simple());
-    sqlx::query("INSERT INTO public.dat_agent (agent_id, company_id) VALUES ($1,$2)")
-        .bind(&agent)
-        .bind(WEST)
-        .execute(&admin)
-        .await
-        .unwrap();
+    sqlx::query(
+        "WITH server AS (
+        INSERT INTO public.dat_server (company_id, hostname, ip_address)
+        VALUES ($2, $1, '192.0.2.50') RETURNING server_id
+    ) INSERT INTO public.dat_agent (agent_id, company_id, server_id, credential_version)
+    SELECT $1, $2, server_id, gen_random_uuid() FROM server",
+    )
+    .bind(&agent)
+    .bind(WEST)
+    .execute(&admin)
+    .await
+    .unwrap();
 
     let rule = json!({"monitor_id":monitor,"metric_type":"response_time_ms","condition":"gt",
         "threshold_value":50,"duration_sec":2});

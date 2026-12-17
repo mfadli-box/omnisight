@@ -1,3 +1,4 @@
+mod agent_management;
 mod handlers;
 pub mod ingest;
 pub mod model;

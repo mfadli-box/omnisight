@@ -10,9 +10,15 @@ use axum::{
     http::{Request, StatusCode},
 };
 use hmac::{Hmac, Mac};
-use osc_rest::modules::monitoring::{
-    ingest::{AuthenticatedSample, IngestError, IngestTelemetryUseCase, TelemetryRepository},
-    telemetry_router, Receiver,
+use osc_rest::{
+    infrastructure::security::hmac::AgentKeys,
+    modules::monitoring::{
+        ingest::{
+            AgentIdentity, AuthenticatedSample, IngestError, IngestTelemetryUseCase,
+            TelemetryRepository,
+        },
+        telemetry_router, Receiver,
+    },
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -24,6 +30,8 @@ const KEY: &[u8] = b"0123456789abcdef0123456789abcdef";
 const BODY: &str = r#"{"agent_id":"test-agent","cpu_percent":12,"memory_total_bytes":4096,"memory_used_bytes":1024,"disk_total_bytes":8192,"disk_used_bytes":512,"interfaces":[{"bytes_sent":100,"bytes_received":200}],"company_id":"ignored"}"#;
 const INGEST: &str = "/api/v1/telemetry/ingest";
 const LEGACY: &str = "/api/v1/agent/telemetry";
+const COMPANY: Uuid = Uuid::from_u128(1);
+const VERSION: Uuid = Uuid::from_u128(2);
 
 #[derive(Default)]
 struct Store {
@@ -33,12 +41,19 @@ struct Store {
 
 #[async_trait]
 impl TelemetryRepository for Store {
+    async fn identity(&self, agent_id: &str) -> Result<Option<AgentIdentity>, IngestError> {
+        Ok((agent_id == "test-agent").then_some(AgentIdentity {
+            company_id: COMPANY,
+            credential_version: VERSION,
+        }))
+    }
+
     async fn record(
         &self,
         sample: AuthenticatedSample<'_>,
         payload: &Value,
     ) -> Result<(), IngestError> {
-        if !self.nonces.lock().unwrap().insert(sample.nonce.to_owned()) {
+        if !self.nonces.lock().unwrap().insert(sample.nonce) {
             return Err(IngestError::Unauthorized);
         }
         self.payloads.lock().unwrap().push(payload.clone());
@@ -54,7 +69,8 @@ fn now() -> i64 {
 }
 
 fn signature(message: String) -> String {
-    let mut mac = Hmac::<Sha256>::new_from_slice(KEY).unwrap();
+    let key = AgentKeys(Zeroizing::new(KEY.to_vec())).derive(COMPANY, VERSION, "test-agent");
+    let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).unwrap();
     mac.update(message.as_bytes());
     hex::encode(mac.finalize().into_bytes())
 }
@@ -84,8 +100,7 @@ fn request(uri: &str, body: &str, signed_body: &str, timestamp: i64, nonce: Uuid
 fn app(store: Arc<Store>) -> axum::Router {
     telemetry_router(Receiver {
         ingest: IngestTelemetryUseCase(store),
-        agent_id: "test-agent".into(),
-        key: Zeroizing::new(KEY.to_vec()),
+        keys: Arc::new(AgentKeys(Zeroizing::new(KEY.to_vec()))),
     })
 }
 

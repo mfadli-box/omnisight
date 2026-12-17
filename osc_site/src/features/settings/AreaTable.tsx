@@ -43,7 +43,7 @@ function AreaDirectory({ company }: { company: Company }) {
   const columns = useMemo<ColumnDef<AreaRecord>[]>(() => [
     { accessorKey: "area_code", header: "Kode Area", cell: ({ row }) => <span className={styles.code}>{row.original.area_code}</span> },
     { accessorKey: "area_name", header: "Nama Area" },
-    { id: "is_active", accessorFn: (row) => row.is_active ? "Aktif" : "Inaktif", header: "Status", enableColumnFilter: false,
+    { id: "is_active", accessorFn: (row) => row.is_active ? "Aktif" : "Nonaktif", header: "Status", enableColumnFilter: false,
       cell: ({ row }) => <StatusBadge active={row.original.is_active} /> },
     ...(canUpdate ? [{
       id: "actions", header: "Aksi", enableHiding: false,
@@ -81,7 +81,7 @@ function AreaDirectory({ company }: { company: Company }) {
             <select value={status} onChange={(event) => { setStatus(event.target.value); resetPage(); }}>
               <option value="">Semua status</option>
               <option value="true">Aktif</option>
-              <option value="false">Inaktif</option>
+              <option value="false">Nonaktif</option>
             </select>
           </label>
           {(areas.failed || scopeError) && <SettingsError message={scopeError ? "Respons area tidak sesuai dengan perusahaan aktif." : settingsError(areas.error, "area")}

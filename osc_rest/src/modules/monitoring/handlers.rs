@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::{
     body::Bytes,
     extract::{OriginalUri, Path, Query, State},
-    http::{HeaderMap, StatusCode, Uri},
+    http::{HeaderMap, StatusCode},
     Extension, Json,
 };
 use chrono::{Duration, Utc};
@@ -11,8 +11,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    infrastructure::security::hmac::{TelemetrySignature, VerifiedNonce},
-    modules::monitoring::ingest::AuthenticatedSample,
     modules::monitoring::model::{
         CreateMonitorRequest, MonitorCheckLogDTO, MonitorDTO, MonitorMetrics, MonitorPage,
         ProbeTarget, UpdateMonitorRequest,
@@ -22,7 +20,7 @@ use crate::{
 
 use super::{
     repository::{MonitoringError, MonitoringRepository, TARGET_PAGE_SIZE},
-    telemetry_handlers::{header, Receiver},
+    telemetry_handlers::Receiver,
 };
 
 impl From<MonitoringError> for StatusCode {
@@ -113,7 +111,7 @@ pub(crate) async fn targets(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<TargetPage>, StatusCode> {
-    let nonce = verify_agent(&receiver, &headers, &uri, &body)?;
+    let sample = receiver.authenticate(&headers, Some(&uri), &body).await?;
     let query: TargetQuery = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
     if query.allowed.is_empty()
         || query.allowed.len() > 128
@@ -125,7 +123,7 @@ pub(crate) async fn targets(
         return Err(StatusCode::BAD_REQUEST);
     }
     let items = repository
-        .targets(sample(&receiver, &nonce), query.after, &query.allowed)
+        .targets(sample, query.after, &query.allowed)
         .await?;
     let next = (items.len() == TARGET_PAGE_SIZE).then(|| items[TARGET_PAGE_SIZE - 1].monitor_id);
     Ok(Json(TargetPage { items, next }))
@@ -149,14 +147,12 @@ pub(crate) async fn ingest(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<IngestResult>, StatusCode> {
-    let nonce = verify_agent(&receiver, &headers, &uri, &body)?;
+    let sample = receiver.authenticate(&headers, Some(&uri), &body).await?;
     let batch: Batch = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
     if !valid_batch(&batch, Utc::now()) {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let inserted = repository
-        .ingest(sample(&receiver, &nonce), &batch.checks)
-        .await?;
+    let inserted = repository.ingest(sample, &batch.checks).await?;
     Ok(Json(IngestResult { inserted }))
 }
 
@@ -172,38 +168,4 @@ fn valid_batch(batch: &Batch, now: chrono::DateTime<Utc>) -> bool {
                     (100..=599).contains(&code) && check.is_up == (200..=399).contains(&code)
                 })
         })
-}
-
-fn sample<'a>(receiver: &'a Receiver, nonce: &'a VerifiedNonce) -> AuthenticatedSample<'a> {
-    AuthenticatedSample {
-        agent_id: &receiver.agent_id,
-        nonce: &nonce.key,
-        expires_at: nonce.expires_at,
-        require_registration: true,
-    }
-}
-
-fn verify_agent(
-    receiver: &Receiver,
-    headers: &HeaderMap,
-    uri: &Uri,
-    body: &[u8],
-) -> Result<VerifiedNonce, StatusCode> {
-    let unauthorized = StatusCode::UNAUTHORIZED;
-    let signed = TelemetrySignature {
-        agent_id: header(headers, "x-agent-id")
-            .filter(|id| *id == receiver.agent_id)
-            .ok_or(unauthorized)?,
-        timestamp: header(headers, "x-agent-timestamp").ok_or(unauthorized)?,
-        nonce: header(headers, "x-agent-nonce").ok_or(unauthorized)?,
-        signature: header(headers, "authorization")
-            .and_then(|value| value.strip_prefix("HMAC-SHA256 "))
-            .ok_or(unauthorized)?,
-    };
-    let path = uri
-        .path_and_query()
-        .map_or(uri.path(), |value| value.as_str());
-    signed
-        .verify_legacy(&receiver.key, path, body, Utc::now().timestamp())
-        .ok_or(unauthorized)
 }

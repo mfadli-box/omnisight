@@ -164,16 +164,19 @@ impl MonitoringRepository {
         sample: AuthenticatedSample<'_>,
     ) -> Result<(Transaction<'_, Postgres>, Uuid), MonitoringError> {
         let mut tx = self.0.begin().await?;
-        if !reserve_nonce(&mut tx, &sample).await? {
-            return Err(MonitoringError::Unauthorized);
-        }
         let company = sqlx::query_scalar(
-            "SELECT company_id FROM public.dat_agent WHERE agent_id = $1 FOR SHARE",
+            "SELECT company_id FROM public.dat_agent
+             WHERE agent_id = $1 AND company_id = $2 AND credential_version = $3 FOR SHARE",
         )
         .bind(sample.agent_id)
+        .bind(sample.identity.company_id)
+        .bind(sample.identity.credential_version)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(MonitoringError::Unauthorized)?;
+        if !reserve_nonce(&mut tx, &sample).await? {
+            return Err(MonitoringError::Unauthorized);
+        }
         set_tenant(&mut tx, company).await?;
         Ok((tx, company))
     }
