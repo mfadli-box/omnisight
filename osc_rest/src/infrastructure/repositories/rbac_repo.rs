@@ -291,7 +291,7 @@ async fn platform_role_status(
 ) -> Result<Option<bool>, RbacError> {
     sqlx::query_scalar(
         "SELECT a.is_active FROM public.trx_user_company_role a JOIN public.dat_role r ON r.id = a.role_id
-        WHERE a.company_id = $1 AND a.user_id = $2 AND r.company_id IS NULL AND r.code = 'SUPER_ADMIN'",
+        WHERE a.company_id = $1 AND a.user_id = $2 AND a.platform_scope AND r.company_id IS NULL AND r.code = 'SA'",
     )
     .bind(company)
     .bind(user)
@@ -332,14 +332,6 @@ async fn set_roles(
     .await
     .map_err(db_error)?;
     if available != roles.len() as i64 {
-        return Err(RbacError::Forbidden);
-    }
-    let grants_platform: bool = sqlx::query_scalar("SELECT EXISTS (
-        SELECT FROM public.dat_role WHERE id = ANY($1::uuid[]) AND company_id IS NULL AND code = 'SUPER_ADMIN'
-    )").bind(roles).fetch_one(&mut *db).await.map_err(db_error)?;
-    if grants_platform
-        && platform_role_status(db, actor.company_id, actor.user_id).await? != Some(true)
-    {
         return Err(RbacError::Forbidden);
     }
     within_ceiling(ceiling, role_permissions(db, roles).await?)?;

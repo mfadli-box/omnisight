@@ -2,43 +2,41 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronLeft, ChevronRight, LayoutDashboard } from "lucide-react";
-import { navigation } from "./navigation";
+import { LayoutDashboard } from "lucide-react";
+import { Brand } from "./Brand";
+import { visibleNavigation } from "./navigation";
 
-type Props = { sections: string[]; collapsed?: boolean; onToggle?: () => void; onNavigate?: () => void };
+type Props = { sections: string[]; collapsed?: boolean; onNavigate?: () => void };
 
-export function AppSidebar({ sections, collapsed = false, onToggle, onNavigate }: Props) {
+export function AppSidebar({ sections, collapsed = false, onNavigate }: Props) {
   const pathname = usePathname();
-  return <aside className={collapsed ? "sidebar sidebar-collapsed" : "sidebar"}>
-    <div className="sidebar-brand-row">
+  return <aside className={collapsed ? "sidebar sidebar-collapsed" : "sidebar"} data-slot="sidebar">
+    <div className="sidebar-brand-row" data-slot="sidebar-header">
       <Link href="/dashboard" className="side-brand" onClick={onNavigate} aria-label="Dasbor OmniSight">
-        <span aria-hidden="true">◈</span>{!collapsed && "OmniSight"}
+        <Brand iconOnly={collapsed} />
       </Link>
-      {onToggle && <button className="sidebar-toggle" onClick={onToggle}
-        aria-label={collapsed ? "Perluas sidebar" : "Ciutkan sidebar"} aria-expanded={!collapsed}>
-        {collapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}
-      </button>}
     </div>
-    <nav aria-label="Navigasi utama" className="sidebar-nav">
+    <nav aria-label="Navigasi utama" className="sidebar-nav" data-slot="sidebar-content">
+      {!collapsed && <div className="side-caption">Presentasi</div>}
       <Link href="/dashboard" onClick={onNavigate} aria-label="Ringkasan"
+        title={collapsed ? "Ringkasan" : undefined}
         className={pathname === "/dashboard" ? "sidebar-link active" : "sidebar-link"}
         aria-current={pathname === "/dashboard" ? "page" : undefined}>
-        <LayoutDashboard size={18} />{!collapsed && <span>Ringkasan</span>}
+        <LayoutDashboard size={16} aria-hidden="true" />{!collapsed && <span>Ringkasan</span>}
       </Link>
-      {navigation.map(({ label, items }) => {
-        const visible = items.filter((item) => item.codes.some((code) => sections.includes(code)));
-        if (!visible.length) return null;
-        return <div key={label} className="sidebar-group">
+      {visibleNavigation(sections).map(({ label, items }) => (
+        <div key={label} className="sidebar-group">
           {!collapsed && <div className="side-caption">{label}</div>}
-          {visible.map(({ name, icon: Icon, href }) => {
+          {items.map(({ name, icon: Icon, href }) => {
             const active = pathname === href || pathname.startsWith(href + "/");
             return <Link key={href} href={href} onClick={onNavigate} aria-label={name}
+              title={collapsed ? name : undefined}
               aria-current={active ? "page" : undefined} className={active ? "sidebar-link active" : "sidebar-link"}>
-              <Icon size={18} />{!collapsed && <span>{name}</span>}
+              <Icon size={16} aria-hidden="true" />{!collapsed && <span>{name}</span>}
             </Link>;
           })}
-        </div>;
-      })}
+        </div>
+      ))}
     </nav>
   </aside>;
 }

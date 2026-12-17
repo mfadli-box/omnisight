@@ -12,8 +12,9 @@ import subprocess
 import time
 import unittest
 from urllib.error import HTTPError
+from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
-from uuid import UUID
+from uuid import UUID, uuid4
 
 
 class RestStackTest(unittest.TestCase):
@@ -65,6 +66,43 @@ class RestStackTest(unittest.TestCase):
         code = (int.from_bytes(digest[offset:offset + 4], "big") & 0x7fffffff) % 1_000_000
         return f"{code:06}"
 
+    def check_tenant_super_admin(self, company, other_company, root_headers, company_admin_headers, suffix):
+        platform = "/api/v1/platform"
+        authenticate = "/api/v1/auth"
+        manage_admins = f"{platform}/companies/{company}/super-admins"
+        account = {"admin_username": "sa." + suffix, "admin_name": "Super Admin uji",
+                   "admin_password": secrets.token_urlsafe(24)}
+        self.api("POST", manage_admins, 401, data=account)
+        self.api("POST", manage_admins, 401, data=account, headers=company_admin_headers)
+        self.api("POST", f"{platform}/companies/{uuid4()}/super-admins", 404, data=account, headers=root_headers)
+        self.api("POST", manage_admins, 400, data={**account, "admin_username": "root"}, headers=root_headers)
+        created = self.api("POST", manage_admins, 201, data=account, headers=root_headers)
+        user_id = UUID(created["user_id"])
+        self.api("POST", manage_admins, 409, data={**account, "admin_password": secrets.token_urlsafe(24)}, headers=root_headers)
+        self.assertEqual(self.sql(f"""SELECT c.company_id, r.code, u.local_password_hash LIKE '$argon2id$%', u.is_platform_root, a.platform_scope
+FROM public.dat_user u
+JOIN public.trx_user_company_access c ON c.user_id = u.id
+JOIN public.trx_user_company_role a ON (a.user_id, a.company_id) = (u.id, c.company_id)
+JOIN public.dat_role r ON r.id = a.role_id
+WHERE u.id = '{user_id}';"""), f"{company}|SA|t|f|f")
+        self.assertEqual(self.sql(f"""SELECT count(*) FROM public.log_audit_trail
+WHERE action_type = 'platform.tenant_super_admin.create' AND resource_id = '{user_id}'
+  AND new_state = jsonb_build_object('company_id', '{UUID(company)}'::uuid, 'role_code', 'SA');"""), "1")
+
+        credentials = {"username": account["admin_username"], "password": account["admin_password"]}
+        self.api("POST", authenticate + "/login", 401, data={**credentials, "company_id": other_company})
+        session = self.api("POST", authenticate + "/login", 200, data={**credentials, "company_id": company})
+        tenant_headers = {"Authorization": "Bearer " + session["access_token"], "X-Company-ID": company}
+        options = self.api("GET", "/api/v1/users/options", 200, headers=tenant_headers)
+        self.assertTrue(options["can_create"] and options["can_update"] and options["can_export"])
+        companies = self.api("GET", "/api/v1/companies", 200, headers=tenant_headers)
+        self.assertEqual([item["company_id"] for item in companies], [company])
+        self.api("GET", "/api/v1/areas", 200, headers=tenant_headers)
+        self.api("PUT", f"/api/v1/companies/{other_company}", 403, data={"company_name": "Perusahaan uji"}, headers=tenant_headers)
+        self.api("PUT", f"/api/v1/users/{user_id}", 403, data={"full_name": "Nama uji"}, headers=company_admin_headers)
+        self.api("POST", manage_admins, 401, data=account, headers=tenant_headers)
+        self.api("POST", authenticate + "/logout", 204, headers=tenant_headers)
+
     def test_local_auth_platform_scope_and_documents(self):
         self.assertEqual(self.api("GET", "/healthz", 200)["database"], "connected")
         platform = "/api/v1/platform"
@@ -88,11 +126,41 @@ class RestStackTest(unittest.TestCase):
             created = self.api("POST", platform + "/companies", 201, data=data, headers=root_headers)
             companies.append(created["company_id"])
         company_a, company_b = companies
+        edit_company_b = platform + "/companies/" + company_b
         listed = self.api("GET", platform + "/companies", 200, headers=root_headers)
         self.assertTrue(set(companies).issubset({entry["company_id"] for entry in listed}))
         company_lookup = authenticate + "/companies/"
         self.assertEqual(self.api("GET", company_lookup + "a" + suffix, 200), {"id": company_a})
         self.api("GET", company_lookup + "unknown-" + suffix, 401)
+        def search(value):
+            return self.api("GET", authenticate + "/companies?" + urlencode({"q": value}), 200)
+
+        self.assertEqual(search("a" + suffix), [{"code": "A" + suffix.upper(), "name": "Perusahaan uji a"}])
+        self.assertIn({"code": "A" + suffix.upper(), "name": "Perusahaan uji a"}, search("UJI A"))
+        self.assertEqual(search(""), [])
+        self.sql(f"""UPDATE public.dat_company SET hris_url = 'https://hris.example.invalid/CheckLogin'
+WHERE id = '{UUID(company_b)}';""")
+        self.api("PATCH", edit_company_b, 401, data={"name": "Perubahan uji"})
+        self.api("PATCH", platform + "/companies/" + str(uuid4()), 404,
+                 data={"name": "Perusahaan tidak ada"}, headers=root_headers)
+        self.api("PATCH", edit_company_b, 409, data={"code": "a" + suffix}, headers=root_headers)
+        self.api("PATCH", edit_company_b, 400, data={"hris_url": "http://hris.example.invalid/"}, headers=root_headers)
+        self.api("PATCH", edit_company_b, 204, data={"name": "Perusahaan uji diperbarui", "is_active": False}, headers=root_headers)
+        try:
+            self.assertEqual(search("b" + suffix), [])
+            listed = self.api("GET", platform + "/companies", 200, headers=root_headers)
+            self.assertIn({"company_id": company_b, "code": "B" + suffix.upper(),
+                           "name": "Perusahaan uji diperbarui", "is_active": False,
+                           "hris_url": "https://hris.example.invalid/CheckLogin"}, listed)
+        finally:
+            self.api("PATCH", edit_company_b, 204, data={"code": "ubah." + suffix,
+                     "hris_url": None, "is_active": True}, headers=root_headers)
+        listed = self.api("GET", platform + "/companies", 200, headers=root_headers)
+        self.assertIn({"company_id": company_b, "code": "UBAH." + suffix.upper(),
+                       "name": "Perusahaan uji diperbarui", "is_active": True, "hris_url": None}, listed)
+        self.assertEqual(self.api("GET", company_lookup + "ubah." + suffix, 200), {"id": company_b})
+        self.assertEqual(self.sql(f"""SELECT count(*) FROM public.log_audit_trail
+WHERE action_type = 'platform.company.update' AND resource_id = '{UUID(company_b)}';"""), "2")
 
         local_login = {"username": "a" + suffix, "password": password, "company_id": company_a}
         self.api("POST", authenticate + "/login", 401, data={**local_login, "company_id": company_b})
@@ -104,19 +172,23 @@ class RestStackTest(unittest.TestCase):
         workspace = "/api/v1/protected/workspace"
         self.assertEqual(self.api("GET", context, 200, headers=headers)["company_id"], company_a)
         initial_workspace = self.api("GET", workspace, 200, headers=headers)
-        self.assertEqual(initial_workspace["companies"], [{"id": company_a, "name": "Perusahaan uji a"}])
+        self.assertEqual(initial_workspace["companies"], [
+            {"id": company_a, "code": "A" + suffix.upper(), "name": "Perusahaan uji a"},
+        ])
         self.assertIn("SM01", initial_workspace["sections"])
         self.api("GET", context, 403, headers={**headers, "X-Company-ID": company_b})
         self.api("GET", workspace, 403, headers={**headers, "X-Company-ID": company_b})
         self.api("GET", context, 401, headers={**root_headers, "X-Company-ID": company_a})
         self.api("GET", workspace, 401, headers={**root_headers, "X-Company-ID": company_a})
         self.api("GET", platform + "/companies", 401, headers=headers)
+        self.api("PATCH", edit_company_b, 401, data={"name": "Perubahan uji"}, headers=headers)
+        self.check_tenant_super_admin(company_a, company_b, root_headers, headers, suffix)
 
         self.sql("""
 INSERT INTO public.trx_role_permission (role_id, sub_module_id, can_view, can_create, can_update, can_export)
 SELECT r.id, s.sub_module_id, true, true, true, s.sub_code = 'RP01' FROM public.dat_role r
 CROSS JOIN public.dat_sub_module s
-WHERE r.company_id IS NULL AND r.code = 'COMPANY_ADMIN' AND s.sub_code IN ('DM01', 'RP01')
+WHERE r.company_id IS NULL AND r.code = 'CA' AND s.sub_code IN ('DM01', 'RP01')
 ON CONFLICT (role_id, sub_module_id) DO UPDATE
 SET can_view = true, can_create = true, can_update = true, can_export = EXCLUDED.can_export;
 """)
@@ -171,7 +243,7 @@ WITH membership AS (
 )
 INSERT INTO public.trx_user_company_role (user_id, company_id, role_id)
 SELECT m.user_id, m.company_id, r.id FROM membership m CROSS JOIN public.dat_role r
-WHERE r.company_id IS NULL AND r.code = 'COMPANY_ADMIN';
+WHERE r.company_id IS NULL AND r.code = 'CA';
 """)
         second = self.api("POST", authenticate + "/login", 200,
                           data={**local_login, "company_id": company_b})
@@ -190,3 +262,4 @@ WHERE r.company_id IS NULL AND r.code = 'COMPANY_ADMIN';
         self.api("GET", workspace, 401, headers=headers)
         self.api("POST", platform + "/logout", 204, headers=root_headers)
         self.api("GET", platform + "/companies", 401, headers=root_headers)
+        self.api("PATCH", edit_company_b, 401, data={"name": "Perubahan uji"}, headers=root_headers)

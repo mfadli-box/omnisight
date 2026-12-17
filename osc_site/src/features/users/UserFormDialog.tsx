@@ -1,12 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { LoaderCircle, X } from "lucide-react";
-import { SearchableCombobox, type Option } from "@/components/ui/searchable-combobox";
-import { apiClient } from "@/lib/api-client";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { TextField } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { SearchableCombobox } from "@/components/ui/searchable-combobox";
+import type { Company } from "@/types/company";
+import { ApiError, apiClient } from "@/lib/api-client";
 import {
   passwordResetSchema, statusLabels, userError, userSchema,
   type PasswordResetValues, type UserFormValues, type UserOptions, type UserRecord, type UserStatus,
@@ -20,7 +25,7 @@ export type UserDialog =
 
 type Props = {
   dialog: UserDialog;
-  company: Option;
+  company: Company;
   options: UserOptions;
   onClose: () => void;
   onSaved: (message: string) => void;
@@ -69,11 +74,11 @@ function FormActions({ saving, blocked, label, onClose }: {
   saving: boolean; blocked?: boolean; label: string; onClose: () => void;
 }) {
   return <div className={styles.formActions}>
-    <button type="button" className={styles.secondary} disabled={saving} onClick={onClose}>Batal</button>
-    <button type="submit" className={styles.primary} disabled={saving || blocked}>
+    <Button variant="outline" disabled={saving} onClick={onClose}>Batal</Button>
+    <Button type="submit" disabled={saving || blocked}>
       {saving && <LoaderCircle className="spin" size={16} aria-hidden="true" />}
       {saving ? "Menyimpan…" : label}
-    </button>
+    </Button>
   </div>;
 }
 
@@ -104,7 +109,11 @@ function UserEditor({ company, options, user, onClose, onSaved, onBusy }: Omit<P
       await save(company.id, user?.user_id, payload);
       onSaved(user ? "Perubahan pengguna tersimpan." : "Pengguna berhasil ditambahkan.");
     } catch (error) {
-      setError(userError(error));
+      if (error instanceof ApiError && error.status === 409) {
+        form.setError("username", { type: "server", message: userError(error) });
+      } else {
+        setError(userError(error));
+      }
     } finally {
       onBusy(false);
     }
@@ -113,55 +122,53 @@ function UserEditor({ company, options, user, onClose, onSaved, onBusy }: Omit<P
   return <form onSubmit={submit} noValidate>
     <fieldset disabled={isSubmitting} className={styles.formBody}>
       <div className={styles.formGrid}>
-        <label className={styles.field}>Username
-          <input autoComplete="off" aria-invalid={!!errors.username} {...form.register("username")} />
-          {errors.username && <span className={styles.fieldError}>{errors.username.message}</span>}
-        </label>
-        <label className={styles.field}>Nama lengkap
-          <input autoComplete="name" aria-invalid={!!errors.full_name} {...form.register("full_name")} />
-          {errors.full_name && <span className={styles.fieldError}>{errors.full_name.message}</span>}
-        </label>
-        <label className={styles.field}>Email
-          <input type="email" autoComplete="email" aria-invalid={!!errors.email} {...form.register("email")} />
-          {errors.email && <span className={styles.fieldError}>{errors.email.message}</span>}
-        </label>
-        <label className={styles.field}>Status
-          <select {...form.register("status")}>{Object.entries(statusLabels).map(([status, label]) =>
-            <option value={status} key={status}>{label}</option>)}</select>
-        </label>
-        {!user && <label className={styles.field}>Kata sandi lokal (opsional)
-          <input type="password" autoComplete="new-password" aria-invalid={!!errors.password} {...form.register("password")} />
-          {errors.password && <span className={styles.fieldError}>{errors.password.message}</span>}
-        </label>}
+        <TextField label="Username" autoComplete="off" error={errors.username?.message} {...form.register("username")} />
+        <TextField label="Nama Lengkap" autoComplete="name" error={errors.full_name?.message} {...form.register("full_name")} />
+        <TextField label="Email" type="email" autoComplete="email" error={errors.email?.message} {...form.register("email")} />
+        <Field>
+          <FieldLabel htmlFor="user-editor-status">Status</FieldLabel>
+          <NativeSelect id="user-editor-status" {...form.register("status")}>
+            {Object.entries(statusLabels).map(([status, label]) => <option value={status} key={status}>{label}</option>)}
+          </NativeSelect>
+        </Field>
+        {!user && <TextField label="Kata Sandi Lokal (opsional)" type="password" autoComplete="new-password"
+          error={errors.password?.message} {...form.register("password")} />}
         <Controller control={form.control} name="is_hris_user" render={({ field }) =>
           <div className={styles.field}><span id="user-hris-label">Pengguna HRIS</span>
             <button type="button" role="switch" aria-labelledby="user-hris-label" aria-checked={field.value}
               className={styles.switch} ref={field.ref} onClick={() => field.onChange(!field.value)}><span /></button>
           </div>} />
       </div>
-      <section className={styles.section} aria-label="Penempatan utama">
-        <h3>Penempatan utama</h3>
+      <section className={styles.section} aria-label="Penempatan Utama">
+        <h3>Penempatan Utama</h3>
         <div className={styles.formGrid}>
-          <Controller control={form.control} name="primary_company_id" render={({ field, fieldState }) =>
-            <div><SearchableCombobox label="Perusahaan utama" options={[company]} value={field.value} onChange={(id) => {
-              field.onChange(id);
-              form.setValue("primary_area_id", "", { shouldDirty: true });
-            }} />
-              {fieldState.error && <p className={styles.fieldError}>{fieldState.error.message}</p>}
-            </div>} />
-          <Controller control={form.control} name="primary_area_id" render={({ field, fieldState }) =>
-            <div><SearchableCombobox label="Area utama" options={placement ? options.areas : []} value={field.value}
-              disabled={!placement} onChange={field.onChange} />
-              {fieldState.error && <p className={styles.fieldError}>{fieldState.error.message}</p>}
-            </div>} />
+          <Controller control={form.control} name="primary_company_id" render={({ field, fieldState }) => {
+            const errorId = fieldState.error ? "user-primary-company-error" : undefined;
+            return <Field data-invalid={fieldState.invalid}>
+              <SearchableCombobox label="Perusahaan Utama" triggerRef={field.ref} errorId={errorId}
+                options={[{ ...company, keywords: company.code ? [company.code] : [] }]} value={field.value} onChange={(id) => {
+                  field.onChange(id);
+                  form.setValue("primary_area_id", "", { shouldDirty: true });
+                }} />
+              <FieldError id={errorId}>{fieldState.error?.message}</FieldError>
+            </Field>;
+          }} />
+          <Controller control={form.control} name="primary_area_id" render={({ field, fieldState }) => {
+            const errorId = fieldState.error ? "user-primary-area-error" : undefined;
+            return <Field data-invalid={fieldState.invalid}>
+              <SearchableCombobox label="Area Utama" options={placement ? options.areas : []} value={field.value}
+                triggerRef={field.ref} errorId={errorId} disabled={!placement} onChange={field.onChange} />
+              <FieldError id={errorId}>{fieldState.error?.message}</FieldError>
+            </Field>;
+          }} />
         </div>
       </section>
       <CompanyRoleAssignment control={form.control} setValue={form.setValue} activeCompanyId={company.id}
-        companies={[{ ...company, roles: roleOptions }]}
+        companies={[{ ...company, keywords: company.code ? [company.code] : [], roles: roleOptions }]}
         error={errors.role_assignments?.message ?? errors.role_assignments?.root?.message} />
     </fieldset>
-    {error && <p className={styles.formError} role="alert">{error}</p>}
-    <FormActions saving={isSubmitting} blocked={!!user && !isDirty} onClose={onClose} label={user ? "Simpan perubahan" : "Tambah pengguna"} />
+    <FieldError className="mt-3">{error}</FieldError>
+    <FormActions saving={isSubmitting} blocked={!!user && !isDirty} onClose={onClose} label={user ? "Simpan perubahan" : "Tambah Pengguna"} />
   </form>;
 }
 
@@ -183,17 +190,13 @@ function PasswordEditor({ company, user, onClose, onSaved, onBusy }: Pick<Props,
     finally { onBusy(false); }
   })}>
     <fieldset className={styles.formBody} disabled={isSubmitting}>
-      <label className={styles.field}>Kata sandi baru
-        <input type="password" autoComplete="new-password" aria-invalid={!!errors.password} {...form.register("password")} />
-        {errors.password && <span className={styles.fieldError}>{errors.password.message}</span>}
-      </label>
-      <label className={styles.field}>Konfirmasi kata sandi
-        <input type="password" autoComplete="new-password" aria-invalid={!!errors.confirmation} {...form.register("confirmation")} />
-        {errors.confirmation && <span className={styles.fieldError}>{errors.confirmation.message}</span>}
-      </label>
+      <TextField label="Kata Sandi Baru" type="password" autoComplete="new-password"
+        error={errors.password?.message} {...form.register("password")} />
+      <TextField label="Konfirmasi Kata Sandi" type="password" autoComplete="new-password"
+        error={errors.confirmation?.message} {...form.register("confirmation")} />
     </fieldset>
-    {error && <p className={styles.formError} role="alert">{error}</p>}
-    <FormActions saving={isSubmitting} onClose={onClose} label="Simpan kata sandi" />
+    <FieldError className="mt-3">{error}</FieldError>
+    <FormActions saving={isSubmitting} onClose={onClose} label="Simpan Kata Sandi" />
   </form>;
 }
 
@@ -213,29 +216,28 @@ function StatusEditor({ company, user, onClose, onSaved, onBusy }: Pick<Props, "
     } catch (error) { setError(userError(error)); }
     finally { setSaving(false); onBusy(false); }
   }}>
-    {error && <p className={styles.formError} role="alert">{error}</p>}
-    <FormActions saving={saving} onClose={onClose} label={status === "ACTIVE" ? "Aktifkan pengguna" : "Nonaktifkan pengguna"} />
+    <FieldError className="mt-3">{error}</FieldError>
+    <FormActions saving={saving} onClose={onClose} label={status === "ACTIVE" ? "Aktifkan Pengguna" : "Nonaktifkan Pengguna"} />
   </form>;
 }
 
 export function UserFormDialog({ dialog, onClose, ...props }: Props) {
   const [busy, setBusy] = useState(false);
-  const title = { create: "Tambah pengguna", edit: "Edit pengguna", password: "Reset kata sandi lokal", status: "Ubah status pengguna" }[dialog.kind];
+  const title = { create: "Tambah Pengguna", edit: "Edit Pengguna", password: "Reset Kata Sandi Lokal", status: "Ubah Status Pengguna" }[dialog.kind];
   const description = dialog.kind === "create" ? props.company.name :
-    dialog.kind === "status" ? `Ubah status ${dialog.user.username} menjadi ${dialog.user.status === "ACTIVE" ? "nonaktif" : "aktif"}.` :
+    dialog.kind === "status" ? `Ubah Status ${dialog.user.username} menjadi ${dialog.user.status === "ACTIVE" ? "nonaktif" : "aktif"}.` :
     dialog.user.username;
-  return <Dialog.Root open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-    <Dialog.Portal>
-      <Dialog.Overlay className={styles.overlay} />
-      <Dialog.Content className={styles.dialog}>
-        <div className={styles.dialogHeading}>
-          <div><Dialog.Title>{title}</Dialog.Title><Dialog.Description>{description}</Dialog.Description></div>
-          <Dialog.Close asChild><button className={styles.icon} aria-label="Tutup dialog" disabled={busy}><X size={20} /></button></Dialog.Close>
-        </div>
-        {dialog.kind === "password" ? <PasswordEditor {...props} user={dialog.user} onClose={onClose} onBusy={setBusy} /> :
-         dialog.kind === "status" ? <StatusEditor {...props} user={dialog.user} onClose={onClose} onBusy={setBusy} /> :
-           <UserEditor {...props} user={dialog.kind === "edit" ? dialog.user : undefined} onClose={onClose} onBusy={setBusy} />}
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+  return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+    <DialogContent className={styles.dialog}>
+      <div className={styles.dialogHeading}>
+        <div><DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription></div>
+        <DialogClose asChild>
+          <Button variant="outline" size="icon" aria-label="Tutup Dialog" disabled={busy}><X size={18} aria-hidden="true" /></Button>
+        </DialogClose>
+      </div>
+      {dialog.kind === "password" ? <PasswordEditor {...props} user={dialog.user} onClose={onClose} onBusy={setBusy} /> :
+       dialog.kind === "status" ? <StatusEditor {...props} user={dialog.user} onClose={onClose} onBusy={setBusy} /> :
+         <UserEditor {...props} user={dialog.kind === "edit" ? dialog.user : undefined} onClose={onClose} onBusy={setBusy} />}
+    </DialogContent>
+  </Dialog>;
 }

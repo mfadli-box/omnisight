@@ -1,6 +1,8 @@
 # Frontend OmniSight
 
-Frontend memakai Next.js, Radix UI, dan TanStack Table. Shell mengikuti pola navigasi [Studio Admin](https://studio-admin.arhamkhnz.com/dashboard/default), dengan sidebar desktop, menu geser di ponsel, dan pemilih perusahaan di header.
+Frontend memakai Next.js, Radix UI, dan TanStack Table. Layout dasbor Default dan halaman login dua kolom diadaptasi dari Studio Admin. Tema Default memakai Geist, palet netral, sidebar desktop, dan drawer ponsel. Pencarian halaman di header dapat dibuka dengan `Ctrl+J` atau `⌘J` dan menampilkan menu sesuai hak tenant aktif. [Demo Studio Admin](https://studio-admin.arhamkhnz.com/dashboard/default)
+
+Kode sumber acuan dipatok ke commit `8ea61cb3`. Katalog lokal menyimpan komponen asli, contoh halaman, gambar pratinjau, dan token tema untuk dipakai saat memilih tampilan baru. [Katalog Studio Admin](../osc_docs/references/studio-admin-radix/README.md) · [LICENSE.studio-admin](LICENSE.studio-admin)
 
 ## Menjalankan di Ubuntu
 
@@ -44,11 +46,21 @@ Proxy berada di `172.99.6.5`. Port PostgreSQL, REST, RustFS, dan agen tetap di j
 
 ## Masuk dan berganti perusahaan
 
-- Buka `/login`, masukkan kode perusahaan, nama pengguna, dan kata sandi. Kode perusahaan dicari lewat REST. `OMNISIGHT_COMPANIES` opsional menyediakan daftar pintasan perusahaan pada form awal.
+- Buka `/login`, pilih perusahaan dengan mencari kode atau nama, lalu isi nama pengguna dan kata sandi. Pencarian dari REST menampilkan kode dan nama perusahaan aktif, hingga 12 hasil per kueri. `OMNISIGHT_COMPANIES` opsional menyediakan pintasan pada form awal.
+- Pilihan data seperti perusahaan, area, role, toko, aset, teknisi, konektor, dan agen memakai `SearchableCombobox` di formulir terkait. Nilai yang tersimpan mengikuti pengenal record yang dipilih.
 - Untuk akun pegawai yang memakai HRIS, REST menentukan jalur autentikasi. Pemulihan memakai hash Argon2id yang sudah tersimpan untuk perusahaan tersebut, menampilkan peringatan, dan tetap meminta MFA jika aktif.
 - Pemilih perusahaan menampilkan keanggotaan dari REST. Saat berganti perusahaan, pengguna masuk lagi di perusahaan tujuan. Menu dan API mengikuti izin di perusahaan dalam sesi.
-- Buka `/platform/login` untuk akun `root` dengan TOTP setelah [aktivasi platform](../osc_rest/README.md#mengaktifkan-administrator-platform). Halaman perusahaan dapat memprovisikan perusahaan dan administrator tenant pertama. Sesi platform dan tenant memakai cookie terenkripsi yang berbeda.
+- Buka `/platform/login` untuk akun `root` dengan TOTP setelah aktivasi platform. Pada halaman **Perusahaan**, pilih **Edit** di kolom **Tindakan** untuk mengubah kode, nama, URL HRIS, atau status, lalu pilih **Simpan perusahaan**. Gunakan **Tambah perusahaan** untuk membuat perusahaan dan akun Company Admin awal. Sesi platform dan tenant memakai cookie terenkripsi yang berbeda. [Aktivasi platform](../osc_rest/README.md#mengaktifkan-administrator-platform)
+- Pada baris perusahaan, pilih **Buat Super Admin**, isi nama pengguna baru, nama lengkap, dan kata sandi lokal, lalu pilih **Buat akun**. Setelah berhasil, pilih **Buka login perusahaan**, pilih perusahaan yang sama, dan masuk dengan akun baru. Akun Super Admin Perusahaan mendapat akses sesuai penugasan perusahaan dan area.
 
 ## Verifikasi
 
 Jalankan `npm ci`, `npm run typecheck`, `npm run lint`, dan `npm audit --omit=dev` dari direktori `osc_site`. Uji Python [test_rest_stack.py](../osc_docs/test_flows/test_rest_stack.py) mencakup kontrak REST untuk pencarian perusahaan, sesi, dan konteks workspace.
+
+## Dasar tabel
+
+Gunakan [DataTable](src/components/ui/data-table/DataTable.tsx) untuk daftar data. Komponen ini menyediakan pencarian, pengurutan, panel filter, pilihan kolom, paginasi, serta ekspor CSV, JSON, dan XLSX. Gunakan `actions` untuk tindakan yang berlaku pada seluruh tabel, dan `columnDef.meta.filterOptions` untuk filter dengan pilihan tetap seperti status. [Daftar perusahaan platform](src/features/platform/PlatformCompanies.tsx)
+
+Untuk daftar yang dipaginasi REST, teruskan `ServerTableState` melalui prop `server`. Gunakan `canExport` sesuai izin yang dikembalikan REST. Ekspor tabel lokal memuat hasil filter dari seluruh halaman, sedangkan ekspor tabel yang dipaginasi REST memuat baris pada halaman aktif.
+
+Tampilan yang membutuhkan struktur sel khusus, seperti matriks izin, memakai [TableFrame](src/components/ui/data-table/TableFrame.tsx) untuk kerangka tabel dan gulir horizontal.

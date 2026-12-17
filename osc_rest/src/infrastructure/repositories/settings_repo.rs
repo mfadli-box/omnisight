@@ -175,8 +175,8 @@ impl SettingsStore for SettingsRepository {
         let (can_create_company, can_update_company, can_create_area, can_update_area, can_export) =
             sqlx::query_as(
             "SELECT
-                COALESCE(bool_or(p.can_create AND r.company_id IS NULL AND r.code = 'SUPER_ADMIN'), false) AS can_create_company,
-                COALESCE(bool_or(p.can_update AND r.company_id IS NULL AND r.code = 'SUPER_ADMIN'), false) AS can_update_company,
+                COALESCE(bool_or(p.can_create AND a.platform_scope AND r.company_id IS NULL AND r.code = 'SA'), false) AS can_create_company,
+                COALESCE(bool_or(p.can_update AND a.platform_scope AND r.company_id IS NULL AND r.code = 'SA'), false) AS can_update_company,
                 COALESCE(bool_or(p.can_create), false) AS can_create_area,
                 COALESCE(bool_or(p.can_update), false) AS can_update_area,
                 COALESCE(bool_or(p.can_export), false) AS can_export

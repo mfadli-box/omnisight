@@ -14,6 +14,7 @@ Lihat [pedoman pembangunan](osc_docs/planning/RE-001.md) untuk kebutuhan, alokas
 | [`osc_auto/`](osc_auto/README.md) | Agen dan penjadwal Go |
 | [`osc_note/`](osc_note/) | Catatan keputusan dan pengerjaan proyek |
 | [`osc_docs/planning/`](osc_docs/planning/) | Permintaan, rencana, dan kriteria penerimaan |
+| [`osc_docs/references/`](osc_docs/references/studio-admin-radix/README.md) | Katalog komponen dan acuan tampilan Studio Admin |
 | [`osc_docs/test_flows/`](osc_docs/test_flows/) dan [`test_guard/`](osc_docs/test_guard/) | Uji fungsional dan keamanan berbasis Python |
 | `osc_docs/secrets/` | Berkas rahasia lokal yang diabaikan Git |
 

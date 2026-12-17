@@ -13,7 +13,7 @@ import type { TelemetryData } from "./telemetry-types";
 
 const intervals = [0, 5, 10, 30] as const;
 const metrics = Object.keys(metricCharts) as Metric[];
-const tabs = { all: "Semua metrik", cpu: "CPU", memory: "Memori", disk: "Disk", network: "Jaringan" } as const;
+const tabs = { all: "Semua Metrik", cpu: "CPU", memory: "Memori", disk: "Disk", network: "Jaringan" } as const;
 const dateTime = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "medium" });
 
 function CompanyTelemetry({ companyId }: { companyId: string }) {
@@ -49,7 +49,7 @@ function CompanyTelemetry({ companyId }: { companyId: string }) {
         if (controller.signal.aborted) return;
         if (error instanceof ApiError && [401, 403].includes(error.status)) {
           setResult(undefined);
-          setError("Sesi atau akses perusahaan perlu diperbarui.");
+          setError("Sesi atau Akses Perusahaan Perlu Diperbarui.");
           return;
         }
         if (error instanceof ApiError && error.status === 404 && agentId) {
@@ -57,7 +57,7 @@ function CompanyTelemetry({ companyId }: { companyId: string }) {
           setSelection("");
           return;
         }
-        setError("Metrik gagal dimuat. Coba muat ulang.");
+        setError("Metrik Gagal Dimuat. Coba Muat Ulang.");
       }
       if (interval > 0) timer = setTimeout(load, interval * 1000);
     }
@@ -78,13 +78,13 @@ function CompanyTelemetry({ companyId }: { companyId: string }) {
           <span className={`telemetry-dot ${interval ? "telemetry-pulse" : ""}`} aria-hidden />
           {interval ? "Otomatis" : "Dijeda"}
         </Badge>
-        <label>Pembaruan otomatis
+        <label>Pembaruan Otomatis
           <select value={interval} onChange={(event) => setIntervalSeconds(Number(event.target.value))}>
             {intervals.map((seconds) => <option key={seconds} value={seconds}>{seconds ? `${seconds} dtk` : "OFF"}</option>)}
           </select>
         </label>
         <button type="button" className="table-action" onClick={() => setRefresh((value) => value + 1)}>
-          <RefreshCw size={16} aria-hidden /> Muat ulang
+          <RefreshCw size={16} aria-hidden /> Muat Ulang
         </button>
       </div>
     </div>
@@ -96,27 +96,27 @@ function CompanyTelemetry({ companyId }: { companyId: string }) {
     {selected && <>
       <div className="telemetry-kpis">
         <Card className="telemetry-kpi">
-          <div><Activity size={17} aria-hidden /><h2>Status agen</h2></div>
+          <div><Activity size={17} aria-hidden /><h2>Status Agen</h2></div>
           <Badge className={selected.status === "ONLINE" ? "telemetry-online" : "telemetry-neutral"}>
             <span className="telemetry-dot" aria-hidden />{selected.status}
           </Badge>
         </Card>
         <Card className="telemetry-kpi">
-          <div><Clock3 size={17} aria-hidden /><h2>Terakhir terlihat</h2></div>
+          <div><Clock3 size={17} aria-hidden /><h2>Terakhir Terlihat</h2></div>
           {selected.last_seen_at ? <time dateTime={selected.last_seen_at}>{dateTime.format(Date.parse(selected.last_seen_at))}</time> : <strong>—</strong>}
         </Card>
         <Card className="telemetry-kpi">
-          <div><Gauge size={17} aria-hidden /><h2>Skor kesehatan</h2></div>
+          <div><Gauge size={17} aria-hidden /><h2>Skor Kesehatan</h2></div>
           <strong>{health !== null && selected.status === "ONLINE" ? `${health}/100` : "—"}</strong>
           <p>Kapasitas tersisa pada sumber daya terpadat</p>
         </Card>
       </div>
       <Tabs.Root defaultValue="all" className="telemetry-trends">
         <div className="telemetry-trends-heading">
-          <h2>Tren metrik</h2>
+          <h2>Tren Metrik</h2>
           {latest && <p>Memori terpakai {formatMemory(latest.memory_used_bytes)} dari {formatMemory(latest.memory_total_bytes)}</p>}
         </div>
-        <Tabs.List aria-label="Jenis metrik" className="telemetry-tabs">
+        <Tabs.List aria-label="Jenis Metrik" className="telemetry-tabs">
           {Object.entries(tabs).map(([key, label]) => <Tabs.Trigger key={key} value={key}>{label}</Tabs.Trigger>)}
         </Tabs.List>
         <Tabs.Content value="all" className="telemetry-grid">
@@ -134,8 +134,8 @@ export function TelemetryDashboard() {
   const companyId = useCompanyStore((state) => state.currentCompanyId);
   return <section className="telemetry-dashboard">
     <header className="telemetry-title">
-      <h1>Telemetri sistem</h1>
-      <p>Pantau CPU, memori, disk, dan jaringan dari agen perusahaan aktif.</p>
+      <h1>Telemetri Sistem</h1>
+      <p>Pantau CPU, Memori, Disk, dan Jaringan dari Agen Perusahaan Aktif.</p>
     </header>
     {companyId ? <CompanyTelemetry key={companyId} companyId={companyId} /> : <p>Memuat konteks perusahaan…</p>}
   </section>;

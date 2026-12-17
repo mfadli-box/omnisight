@@ -51,9 +51,9 @@ export function formatMemory(value: number) {
 
 export const metricCharts = {
   cpu: { title: "Penggunaan CPU", icon: Activity, series: [{ key: "cpu", name: "CPU", color: "#099c85" }] },
-  memory: { title: "Penggunaan memori", icon: MemoryStick, series: [{ key: "memory", name: "RAM terpakai", color: "#6989e9" }] },
-  disk: { title: "Ruang disk terpakai", icon: HardDrive, series: [{ key: "disk", name: "Disk", color: "#d78938" }] },
-  network: { title: "Arus jaringan", icon: ArrowDownUp, series: [
+  memory: { title: "Penggunaan Memori", icon: MemoryStick, series: [{ key: "memory", name: "RAM terpakai", color: "#6989e9" }] },
+  disk: { title: "Ruang Disk Terpakai", icon: HardDrive, series: [{ key: "disk", name: "Disk", color: "#d78938" }] },
+  network: { title: "Arus Jaringan", icon: ArrowDownUp, series: [
     { key: "received", name: "Unduh", color: "#099c85" },
     { key: "sent", name: "Unggah", color: "#6989e9" },
   ] },
@@ -61,7 +61,7 @@ export const metricCharts = {
 
 export type Metric = keyof typeof metricCharts;
 
-export function MetricsChart({ metric, points }: { metric: Metric; points: Point[] }) {
+export function MetricsChart({ metric, points, className }: { metric: Metric; points: Point[]; className?: string }) {
   const { title, icon: Icon, series } = metricCharts[metric];
   const gradientId = useId();
   const isPercent = metric === "cpu" || metric === "disk";
@@ -73,7 +73,7 @@ export function MetricsChart({ metric, points }: { metric: Metric; points: Point
   const latest = points.at(-1);
 
   return (
-    <Card className="telemetry-chart" aria-label={title}>
+    <Card className={className ? `telemetry-chart ${className}` : "telemetry-chart"} aria-label={title}>
       <div className="telemetry-chart-heading">
         <span className={`telemetry-chart-icon telemetry-chart-icon--${metric}`}><Icon size={18} aria-hidden /></span>
         <div><h2>{title}</h2><p>{unit}</p></div>

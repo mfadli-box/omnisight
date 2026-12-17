@@ -41,8 +41,8 @@ function AreaDirectory({ company }: { company: Company }) {
   const canUpdate = options.data?.can_update_area === true;
 
   const columns = useMemo<ColumnDef<AreaRecord>[]>(() => [
-    { accessorKey: "area_code", header: "Kode area", cell: ({ row }) => <span className={styles.code}>{row.original.area_code}</span> },
-    { accessorKey: "area_name", header: "Nama area" },
+    { accessorKey: "area_code", header: "Kode Area", cell: ({ row }) => <span className={styles.code}>{row.original.area_code}</span> },
+    { accessorKey: "area_name", header: "Nama Area" },
     { id: "is_active", accessorFn: (row) => row.is_active ? "Aktif" : "Inaktif", header: "Status", enableColumnFilter: false,
       cell: ({ row }) => <StatusBadge active={row.original.is_active} /> },
     ...(canUpdate ? [{

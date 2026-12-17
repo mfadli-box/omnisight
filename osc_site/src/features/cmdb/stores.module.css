@@ -7,15 +7,11 @@
 .pageTitle code { color: var(--accent); font-weight: 700; }
 .featureIcon { display: grid; place-items: center; align-self: start; flex: 0 0 48px; height: 48px; border-radius: 12px; color: var(--accent); background: var(--soft); }
 .tableCard, .emptyCard, .factsCard, .detailHeader { padding: 20px; }
-.tableCard :global(.table-tools) { margin-top: 15px; }
 .tableCard :global(td), .tableCard :global(th) { font-variant-numeric: tabular-nums; }
-.tableCard :global(.table-scroll) { border: 1px solid var(--border); border-radius: 8px; }
 .tableCard :global(td code), .codeLink { font-family: ui-monospace, monospace; white-space: nowrap; }
 .tableCard :global(td) { min-width: 86px; }
 .tableCard :global(td:last-child) { min-width: 62px; }
-.filters { width: min(100%, 440px); }
-.filters :global(.combobox) { grid-template-columns: minmax(0, 160px) minmax(0, 1fr); }
-.filters :global(.combobox label) { grid-column: 1 / -1; }
+.filters { width: min(100%, 440px); margin-bottom: 12px; }
 .codeLink { color: var(--accent); font-weight: 700; text-underline-offset: 3px; }
 .codeLink:hover, .back:hover { text-decoration: underline; }
 .areaCell { display: flex; align-items: start; gap: 7px; min-width: 115px; }

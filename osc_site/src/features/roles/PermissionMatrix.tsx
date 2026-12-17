@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ChevronRight, LoaderCircle, Save } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
+import { TableFrame } from "@/components/ui/data-table/TableFrame";
 import { permissionListSchema, roleError, type Permission, type Role, type RoleOptions } from "@/features/roles/schema";
 import type { Company } from "@/types/company";
 import { RoleDialog } from "./RoleFormDialog";
@@ -112,8 +113,7 @@ function MatrixEditor({ company, role, options, onClose, onSaved, rows }: Props 
     {readonly && <p className={styles.message} role="status">{unknown
       ? "Katalog submodul berubah. Muat ulang daftar role sebelum mengedit."
       : "Mode lihat."}</p>}
-    <div className={styles.matrixScroll} tabIndex={0} role="region" aria-label="Tabel matriks izin">
-      <table className={styles.matrix}>
+    <TableFrame className={styles.matrixScroll} tableClassName={styles.matrix} label="Matriks izin">
         <thead><tr>
           <th scope="col">Modul dan submodul</th>
           {actions.map(([key, title, bit]) => {
@@ -166,8 +166,7 @@ function MatrixEditor({ company, role, options, onClose, onSaved, rows }: Props 
             })}
           </tbody>;
         })}
-      </table>
-    </div>
+    </TableFrame>
     {error && <p className={styles.formError} role="alert">{error}</p>}
     {draft.size > maxRows && <p className={styles.formError} role="alert">Maksimal 64 submodul dapat diberi izin dalam satu matriks.</p>}
     {confirmation && <p className={styles.message} role="status">{confirmation === "save"

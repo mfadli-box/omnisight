@@ -24,9 +24,10 @@ export function CompanySwitcher() {
     </Popover.Trigger>
     <Popover.Portal><Popover.Content className="company-popover" align="end" sideOffset={8}>
       <Command label="Cari perusahaan">
-        <Command.Input className="company-search" placeholder="Cari perusahaan..." />
-        <Command.List className="company-list"><Command.Empty className="company-empty">Perusahaan tidak ditemukan.</Command.Empty>
-          {companies.map((company) => <Command.Item key={company.id} value={`${company.name} ${company.id}`} className="company-option" onSelect={() => {
+        <Command.Input className="company-search" placeholder="Cari Perusahaan..." />
+        <Command.List className="company-list"><Command.Empty className="company-empty">Perusahaan Tidak Ditemukan.</Command.Empty>
+          {companies.map((company) => <Command.Item key={company.id} value={company.id}
+            keywords={[company.name, company.code ?? ""]} className="company-option" onSelect={() => {
             setOpen(false);
             if (company.id !== current) {
               const search = new URLSearchParams({ company: company.id });
@@ -34,7 +35,7 @@ export function CompanySwitcher() {
               if (section) search.set("next", section.href);
               router.push(`/login?${search}`);
             }
-          }}><span>{company.name}</span>{company.id === current && <Check size={16} aria-label="Dipilih" />}</Command.Item>)}
+          }}><span>{company.code ? `${company.code} — ` : ""}{company.name}</span>{company.id === current && <Check size={16} aria-label="Dipilih" />}</Command.Item>)}
         </Command.List>
       </Command>
     </Popover.Content></Popover.Portal>

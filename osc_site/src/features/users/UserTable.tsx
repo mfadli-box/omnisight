@@ -6,8 +6,13 @@ import type { ColumnDef, PaginationState, SortingState } from "@tanstack/react-t
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { Check, Ellipsis, KeyRound, Pencil, Plus, Power, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/data-table/DataTable";
-import { SearchableCombobox, type Option } from "@/components/ui/searchable-combobox";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { NativeSelect } from "@/components/ui/native-select";
+import { SearchableCombobox } from "@/components/ui/searchable-combobox";
+import type { Company } from "@/types/company";
 import { apiClient } from "@/lib/api-client";
 import {
   statusLabels, userError, userOptionsSchema, userPageSchema, userStatusSchema,
@@ -24,7 +29,7 @@ const sortable = { enableMultiSort: false, enableColumnFilter: false };
 const displayOnly = { enableSorting: false, enableColumnFilter: false };
 const ignore = () => {};
 
-function Directory({ company }: { company: Option }) {
+function Directory({ company }: { company: Company }) {
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 });
   const [sorting, setSorting] = useState<SortingState>([]);
   const [search, setSearch] = useState("");
@@ -98,31 +103,31 @@ function Directory({ company }: { company: Option }) {
     const result: ColumnDef<UserRecord>[] = [
       { accessorKey: "username", header: "Username", ...sortable,
         cell: ({ row }) => <strong>{row.original.username}</strong> },
-      { id: "full_name", header: "Nama dan email", ...sortable,
+      { id: "full_name", header: "Nama dan Email", ...sortable,
         accessorFn: (user) => [user.full_name, user.email].filter(Boolean).join(" · "),
         cell: ({ row }) => <div className={styles.person}>
           <span>{row.original.full_name}</span>{row.original.email && <small>{row.original.email}</small>}
         </div> },
-      { id: "placement", header: "Penempatan utama", accessorFn: placement, ...displayOnly },
+      { id: "placement", header: "Penempatan Utama", accessorFn: placement, ...displayOnly },
       { id: "status", header: "Status", accessorFn: (user) => statusLabels[user.status], ...sortable,
         cell: ({ row }) => <Badge className={statusColor[row.original.status]}>{statusLabels[row.original.status]}</Badge> },
-      { id: "created_at", header: "Tanggal dibuat", ...sortable,
+      { id: "created_at", header: "Tanggal Dibuat", ...sortable,
         accessorFn: (user) => dateFormat.format(new Date(user.created_at)) },
-      { id: "roles", header: "Akses role", ...displayOnly,
+      { id: "roles", header: "Akses Role", ...displayOnly,
         accessorFn: (user) => user.role_assignments.map((entry) => roleLabels.get(entry.role_id) ?? "Role terdaftar").join(", ") || "—" },
     ];
     if (options?.can_update) result.push({
       id: "actions", header: "Tindakan", ...displayOnly, enableHiding: false,
       cell: ({ row }) => <Dropdown.Root>
         <Dropdown.Trigger asChild>
-          <button className={styles.icon} aria-label={`Tindakan untuk ${row.original.username}`}><Ellipsis size={18} /></button>
+          <Button variant="outline" size="icon" aria-label={`Tindakan untuk ${row.original.username}`}><Ellipsis size={18} aria-hidden="true" /></Button>
         </Dropdown.Trigger>
         <Dropdown.Portal><Dropdown.Content className="header-menu" align="end" sideOffset={5}>
           <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "edit", user: row.original })}>
-            <Pencil size={16} aria-hidden="true" /> Edit pengguna
+            <Pencil size={16} aria-hidden="true" /> Edit Pengguna
           </Dropdown.Item>
           <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "password", user: row.original })}>
-            <KeyRound size={16} aria-hidden="true" /> Reset kata sandi lokal
+            <KeyRound size={16} aria-hidden="true" /> Reset Kata Sandi Lokal
           </Dropdown.Item>
           <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "status", user: row.original })}>
             <Power size={16} aria-hidden="true" /> {row.original.status === "ACTIVE" ? "Nonaktifkan" : "Aktifkan"}
@@ -139,30 +144,31 @@ function Directory({ company }: { company: Option }) {
 
   return <section className={styles.directory} aria-labelledby="users-title">
     <div className={styles.heading}>
-      <div><h1 id="users-title">Manajemen pengguna</h1><p>{company.name}</p></div>
-      {options?.can_create && <button className={styles.primary} onClick={() => setDialog({ kind: "create" })}>
-        <Plus size={18} aria-hidden="true" /> Tambah pengguna
-      </button>}
+      <div><h1 id="users-title">Manajemen Pengguna</h1><p>{company.name}</p></div>
+      {options?.can_create && <Button onClick={() => setDialog({ kind: "create" })}>
+        <Plus size={18} aria-hidden="true" /> Tambah Pengguna
+      </Button>}
     </div>
-    <div className={styles.tableCard}>
+    <Card className={styles.tableCard} aria-label="Daftar pengguna">
       {error ? <div className={styles.loadState}>
-        <p role="alert">{error}</p>
-        <button className={styles.secondary} onClick={() => setRefresh((value) => value + 1)}>Coba lagi</button>
+        <FieldError>{error}</FieldError>
+        <Button variant="outline" onClick={() => setRefresh((value) => value + 1)}>Coba lagi</Button>
       </div> : <>
         <div className={styles.filters}>
-          <label className={styles.field}>Status pengguna
-            <select value={status} onChange={(event) => {
+          <Field>
+            <FieldLabel htmlFor="user-status-filter">Status Pengguna</FieldLabel>
+            <NativeSelect id="user-status-filter" value={status} onChange={(event) => {
               setStatus(userStatusSchema.safeParse(event.target.value).data ?? ""); firstPage();
             }}>
-              <option value="">Semua status</option>
+              <option value="">Semua Status</option>
               {Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select>
-          </label>
-          <SearchableCombobox label="Filter role" value={role} options={(options?.roles ?? []).map((entry) =>
+            </NativeSelect>
+          </Field>
+          <SearchableCombobox label="Filter Role" value={role} options={(options?.roles ?? []).map((entry) =>
             ({ id: entry.role_id, name: `${entry.role_name} · ${entry.role_code}` }))}
             disabled={!options} onChange={(id) => { setRole(id); firstPage(); }} />
         </div>
-        {(!page || !options) && <p className={styles.progress} role="status">Memuat daftar pengguna…</p>}
+        {(!page || !options) && <p className={styles.progress} role="status">Memuat Daftar Pengguna…</p>}
         <div className={styles.results} aria-busy={!page || !options}>
           <DataTable columns={columns} data={page && options ? page.items : []} filename="pengguna"
             canExport={!!page && options?.can_export === true} emptyMessage={!page || !options ? "Memuat data…" : "Belum ada pengguna yang cocok."}
@@ -177,13 +183,13 @@ function Directory({ company }: { company: Option }) {
             }} />
         </div>
       </>}
-    </div>
+    </Card>
     {dialog && options && <UserFormDialog dialog={dialog} company={company} options={options}
       onClose={() => setDialog(null)} onSaved={(message) => {
         setDialog(null); setToast(message); setRefresh((value) => value + 1);
       }} />}
     {toast && <div className={styles.toast}><Check size={18} aria-hidden="true" /><p role="status">{toast}</p>
-      <button className={styles.icon} aria-label="Tutup notifikasi" onClick={() => setToast("")}><X size={16} /></button></div>}
+      <Button variant="outline" size="icon" aria-label="Tutup notifikasi" onClick={() => setToast("")}><X size={16} aria-hidden="true" /></Button></div>}
   </section>;
 }
 

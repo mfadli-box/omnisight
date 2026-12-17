@@ -32,6 +32,8 @@ Kerjakan tahap yang diminta pengguna. Gunakan [pedoman pembangunan](osc_docs/pla
 ### `ai-site` — Frontend dan UI/UX
 
 - Bangun Next.js dengan shadcn/ui versi Radix UI yang telah disetujui. Gunakan AppShell responsif dengan sidebar, header, dan drawer seluler.
+- Gunakan komponen [Studio Admin versi Radix](osc_docs/references/studio-admin-radix/README.md) untuk setiap antarmuka yang ditambah atau diubah di `osc_site/`. Pakai komponen bersama yang sudah tersedia di `osc_site/src/components/ui/` dan adaptasi dari katalog yang dipatok bila komponen yang diperlukan belum tersedia.
+- Ikuti pola validasi Studio Admin dengan `Field`, `FieldLabel`, dan `FieldError`. Hubungkan pesan dengan `aria-describedby` dan tandai kontrol yang mendukungnya dengan `aria-invalid`. Tampilkan kesalahan pada kolom terkait bila diketahui dan gunakan pesan tingkat formulir untuk kegagalan umum. Pertahankan validasi server.
 - Pemilih pada header global mengatur `company_id`. Pemilih Company → Area → Store berada pada halaman yang memerlukan cakupan lokasi, seperti Store CMDB, MikroTik, IPAM, dan Ticketing. Halaman Server, Container, dan Monitoring memakai cakupan perusahaan.
 - Gunakan DataTable berbasis TanStack dengan pengurutan, pencarian, filter, paginasi, dan ekspor CSV, JSON, serta Excel. Gunakan pilihan berlabel manusia untuk pengenal seperti UUID dalam formulir.
 - Catat perubahan di `osc_site/notes/YYYYMMDD-XXX.md`.

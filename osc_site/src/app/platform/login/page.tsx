@@ -1,5 +1,6 @@
 import { PlatformLogin } from "@/features/platform/PlatformLogin";
+import { AuthShell } from "@/components/layout/AuthShell";
 
 export default function Page() {
-  return <main className="platform-login login-panel"><PlatformLogin /></main>;
+  return <AuthShell><PlatformLogin /></AuthShell>;
 }

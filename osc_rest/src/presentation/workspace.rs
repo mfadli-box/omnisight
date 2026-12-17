@@ -1,6 +1,12 @@
 use std::sync::Arc;
 
-use axum::{extract::Path, middleware, routing::get, Extension, Json, Router};
+use axum::{
+    extract::{Path, Query},
+    middleware,
+    routing::get,
+    Extension, Json, Router,
+};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -17,10 +23,43 @@ pub fn router(auth: Arc<AuthService>, pool: PgPool) -> Router {
         auth.clone(),
     );
     protected
+        .route("/api/v1/auth/companies", get(company_suggestions))
         .route("/api/v1/auth/companies/{code}", get(company_by_code))
         .layer(Extension(pool))
         .layer(middleware::from_fn(no_store))
         .with_state(auth)
+}
+
+#[derive(Deserialize)]
+struct CompanySearch {
+    q: String,
+}
+
+#[derive(Serialize)]
+struct CompanySuggestion {
+    code: String,
+    name: String,
+}
+
+async fn company_suggestions(
+    Extension(pool): Extension<PgPool>,
+    Query(query): Query<CompanySearch>,
+) -> Result<Json<Vec<CompanySuggestion>>, ApiError> {
+    let term = query.q.trim();
+    if term.is_empty() || term.chars().count() > 160 || term.chars().any(char::is_control) {
+        return Ok(Json(Vec::new()));
+    }
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT code, name FROM public.site_company_suggestions($1)")
+            .bind(term)
+            .fetch_all(&pool)
+            .await
+            .map_err(|_| ApiError(Error::Internal))?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(code, name)| CompanySuggestion { code, name })
+            .collect(),
+    ))
 }
 
 async fn company_by_code(

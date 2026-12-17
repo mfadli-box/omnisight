@@ -3,15 +3,11 @@
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
 }
 .heading h1 { margin: 0; font-size: clamp(24px, 3vw, 32px); line-height: 1.15; }
-.heading p, .dialogHeading p, .muted { color: var(--muted); margin: 5px 0 0; font-size: 13px; }
-.tableCard { min-width: 0; padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.heading p, .muted { color: var(--muted); margin: 5px 0 0; font-size: 13px; }
+.tableCard { padding: 20px; }
 .filters, .formGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.filters { max-width: 560px; align-items: end; }
+.filters { max-width: 560px; align-items: end; margin-bottom: 16px; }
 .filters :global(.combobox), .section :global(.combobox) { display: grid; gap: 6px; }
-.filters :global(.combobox) input, .filters :global(.combobox) select,
-.section :global(.combobox) input, .section :global(.combobox) select { width: 100%; min-width: 0; }
-.filters :global(.combobox) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.filters :global(.combobox) label { grid-column: 1 / -1; }
 .person { display: grid; gap: 3px; min-width: 130px; }
 .person small { color: var(--muted); }
 .active { color: #086345; background: #e5f6eb; }
@@ -20,39 +16,19 @@
 :global(.dark) .active { color: #8fe1b7; background: #214939; }
 :global(.dark) .inactive { color: #f7d480; background: #4e3d1d; }
 :global(.dark) .suspended { color: #ffaaaa; background: #562d33; }
-.primary, .secondary, .icon {
-  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  border: 1px solid var(--border); border-radius: 7px; padding: 9px 11px;
-  background: var(--surface); color: var(--ink);
-}
-.primary { background: #087c69; color: #fff; border-color: #087c69; font-weight: 650; }
-.primary:hover:not(:disabled) { background: #066452; }
-.secondary:hover:not(:disabled), .icon:hover:not(:disabled) { background: var(--soft); }
-.icon { padding: 7px; }
-.primary:disabled, .secondary:disabled, .icon:disabled { opacity: .55; cursor: not-allowed; }
 .progress { color: var(--muted); margin: 12px 0 0; }
 .loadState { display: grid; justify-items: start; gap: 10px; padding: 15px; color: var(--muted); }
-.overlay { position: fixed; inset: 0; background: #07191788; z-index: 40; }
-.dialog {
-  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 41;
-  width: min(680px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto;
-  padding: 22px; background: var(--surface); color: var(--ink); border: 1px solid var(--border);
-  border-radius: 12px; box-shadow: 0 20px 65px #0003;
-}
+.dialog { width: min(680px, calc(100vw - 32px)); }
 .dialogHeading { align-items: start; margin-bottom: 18px; }
-.dialogHeading h2 { margin: 0; font-size: 20px; font-weight: 700; }
 .formBody { min-width: 0; display: grid; gap: 16px; margin: 0; padding: 0; border: 0; }
 .field { min-width: 0; display: grid; align-content: start; gap: 6px; font-size: 13px; font-weight: 600; }
-.field input, .field select { width: 100%; min-width: 0; font-weight: 400; }
 .section { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 13px; }
 .section h3 { margin: 0; font-size: 14px; font-weight: 700; }
-.assignment { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: 9px; }
+.assignment { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: end; gap: 9px; }
 .assignment > * { min-width: 0; }
+.assignment :global(.combobox) { grid-template-columns: minmax(0, 1fr); }
 .assignment > button { justify-self: end; }
 .formActions { justify-content: end; margin-top: 18px; }
-.fieldError, .formError { color: #a03737; font-size: 13px; margin: 4px 0 0; line-height: 1.4; }
-:global(.dark) .fieldError, :global(.dark) .formError { color: #ffb5b5; }
-.formError { padding: 8px 10px; border-left: 3px solid currentColor; }
 .switch {
   display: inline-flex; align-items: center; justify-self: start; height: 24px; width: 43px;
   border: 1px solid var(--border); background: var(--muted); border-radius: 99px; padding: 3px;

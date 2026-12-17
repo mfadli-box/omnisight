@@ -55,7 +55,7 @@ pub(super) async fn token(admin: &PgPool, crypto: &Crypto, company: Uuid, user: 
             aud: "omnisight-rest".into(),
             recovery: false,
             // Kata peran di token bukan bukti adanya izin.
-            roles: vec!["SUPER_ADMIN".into()],
+            roles: vec!["SA".into()],
         })
         .unwrap()
 }
@@ -323,7 +323,7 @@ async fn rbac_postgres_permissions_are_live_and_company_scoped() {
     )
     .await;
     let global: Uuid = sqlx::query_scalar(
-        "SELECT id FROM public.dat_role WHERE company_id IS NULL AND code = 'AUDITOR'",
+        "SELECT id FROM public.dat_role WHERE company_id IS NULL AND code = 'CA'",
     )
     .fetch_one(&admin)
     .await

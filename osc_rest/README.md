@@ -38,7 +38,8 @@ Skrip inisialisasi membuat bucket `dms` dan `reports`, lalu menyiapkan akun IAM 
 
 ## Autentikasi dan tenant
 
-- `GET /api/v1/auth/companies/{code}` mencari UUID perusahaan aktif berdasarkan kode sebelum login. Respons berisi ID perusahaan yang cocok.
+- `GET /api/v1/auth/companies?q=...` mendukung pencarian kode atau nama sebelum login. Respons berisi kode dan nama maksimal 12 perusahaan aktif. Pencarian kosong mengembalikan daftar kosong, dan satu karakter hanya mencocokkan kode persis.
+- `GET /api/v1/auth/companies/{code}` mencari UUID perusahaan aktif berdasarkan kode sebelum login. BFF memakai route ini setelah pengguna memilih hasil pencarian.
 - `POST /api/v1/auth/login` menerima `username`, `password`, dan `company_id`. Saat mengirim ID melalui body dan `X-Company-ID`, gunakan nilai yang sama.
 - `POST /api/v1/auth/mfa/verify` menerima `challenge_token` dan `code`. `POST /api/v1/auth/refresh` menerima `refresh_token`. Kedua route memakai `X-Company-ID`. Logout memerlukan token akses dan header tenant.
 - Tanpa HRIS, login memverifikasi hash lokal Argon2id. Pada perusahaan dengan HRIS, akun pegawai memakai HRIS, sedangkan akun nonpegawai memakai hash lokal. Setelah login HRIS lengkap berhasil, API menyimpan hash recovery untuk pasangan pengguna dan perusahaan itu.
@@ -48,12 +49,13 @@ Skrip inisialisasi membuat bucket `dms` dan `reports`, lalu menyiapkan akun IAM 
 
 ## Mengaktifkan administrator platform
 
-Volume PostgreSQL baru memasang [fungsi platform](../osc_base/migrations/platform-v1.sql) saat bootstrap. Pada volume yang dibuat sebelum tahap REST, buat ulang container basis data memakai image terbaru dan jalankan perintah migrasi berikut. Volume data tetap dipakai.
+Volume PostgreSQL baru memasang [fungsi platform](../osc_base/migrations/platform-v1.sql) saat bootstrap. Untuk volume lama, migrasi `role-sa-v1.sql` mempertahankan role global `SUPER_ADMIN` dan `COMPANY_ADMIN` beserta penugasannya, mengganti kodenya menjadi `SA` dan `CA`, serta menghapus role lain. Cadangkan katalog role, matriks izin, dan penugasan sebelum menerapkan migrasi. Jalankan migrasi dan fungsi platform dalam satu transaksi sebelum menjalankan versi REST terbaru.
 
 ```bash
 docker compose -f osc_base/compose.yml up -d --build --wait
 docker compose -f osc_base/compose.yml exec -T osc_base \
   psql -Xw -U postgres -d omnisight -v ON_ERROR_STOP=1 -1 \
+  -f /usr/local/share/omnisight/role-sa-v1.sql \
   -f /usr/local/share/omnisight/platform-v1.sql
 ```
 
@@ -74,7 +76,13 @@ docker compose -f osc_rest/compose.yml run --rm --no-deps -T \
 docker compose -f osc_rest/compose.yml -f osc_rest/compose.platform.yml up -d --wait
 ```
 
-`POST /api/v1/platform/login` menerima `password` dan `mfa_code`. JWT platform berlaku 10 menit. `GET /api/v1/platform/companies` menampilkan daftar perusahaan. `POST /api/v1/platform/companies` membuat perusahaan dan admin tenant awal dalam satu transaksi. Kirim `code`, `name`, `admin_username`, `admin_name`, `admin_password`, serta `hris_url` bila ada. `POST /api/v1/platform/logout` mencabut sesi. Route platform memakai bearer token platform, dan route tenant memakai token tenant. Aktivitas login, pembuatan perusahaan, dan logout dicatat di audit platform.
+`POST /api/v1/platform/login` menerima `password` dan `mfa_code`. JWT platform berlaku 10 menit. `GET /api/v1/platform/companies` menampilkan daftar perusahaan beserta URL HRIS. `POST /api/v1/platform/companies` membuat perusahaan dan akun Company Admin (`CA`) awal dalam satu transaksi. Kirim `code`, `name`, `admin_username`, `admin_name`, `admin_password`, serta `hris_url` bila ada.
+
+`PATCH /api/v1/platform/companies/{company_id}` menerima perubahan `code`, `name`, `hris_url`, dan `is_active`. Kirim `hris_url: null` untuk melepas integrasi. API menyimpan atribut yang dikirim dan mengembalikan `204` setelah perubahan dan audit tersimpan. Kode duplikat menghasilkan `409`, sedangkan UUID perusahaan yang tidak ditemukan menghasilkan `404`.
+
+`POST /api/v1/platform/companies/{company_id}/super-admins` membuat akun lokal dengan `admin_username`, `admin_name`, dan `admin_password`. Gunakan nama pengguna baru. Respons `201` mengembalikan `user_id`. Nama pengguna yang sudah dipakai menghasilkan `409`, sedangkan UUID perusahaan yang tidak ditemukan menghasilkan `404`. Akun memakai role `SA` dengan cakupan perusahaan dan area yang ditugaskan. Hak lintas perusahaan memerlukan penugasan `SA` dengan `platform_scope`. Akun masuk melalui `/api/v1/auth/login` dengan UUID perusahaan penugasan.
+
+`POST /api/v1/platform/logout` mencabut sesi. Route platform memakai bearer token platform, dan route tenant memakai token tenant. Audit platform mencatat login, pembuatan dan perubahan perusahaan, pembuatan Super Admin Perusahaan, serta logout.
 
 Untuk perusahaan yang diminta, gunakan kode `CKU` dan nama `PT Circleka Indonesia Utama` saat provisioning.
 

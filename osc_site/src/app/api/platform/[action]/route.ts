@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { platformCompanyCreateSchema, platformCompanyUpdateSchema, platformTenantSuperAdminSchema } from "@/features/platform/company-schema";
 import { error, sameOrigin } from "@/lib/bff";
 import { platformFetch } from "@/lib/platform";
 import { clearSession, PLATFORM_COOKIE, readSession, tokenExpiry, writeSession } from "@/lib/session";
@@ -7,14 +8,6 @@ import { clearSession, PLATFORM_COOKIE, readSession, tokenExpiry, writeSession }
 const login = z.object({
   password: z.string().min(12).max(1024),
   mfa_code: z.string().regex(/^\d{6}$/),
-});
-const company = z.object({
-  code: z.string().trim().regex(/^[a-z0-9._-]{1,32}$/i),
-  name: z.string().trim().min(1).max(160),
-  admin_username: z.string().trim().regex(/^[a-z0-9._-]{1,64}$/i),
-  admin_name: z.string().trim().min(1).max(160),
-  admin_password: z.string().min(12).max(1024),
-  hris_url: z.union([z.url().max(2048), z.literal("")]).optional(),
 });
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ action: string }> }) {
@@ -35,7 +28,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
     }
 
-    if (action !== "logout" && action !== "companies") return error("not_found", 404);
+    if (action !== "logout" && action !== "companies" && action !== "super-admins") return error("not_found", 404);
     const session = await readSession(PLATFORM_COOKIE);
     if (!session?.accessToken) return error("authentication_failed", 401);
 
@@ -46,12 +39,40 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
     }
 
-    const parsed = company.safeParse(await request.json().catch(() => null));
+    if (action === "super-admins") {
+      const parsed = platformTenantSuperAdminSchema.safeParse(await request.json().catch(() => null));
+      if (!parsed.success) return error("invalid_request", 400);
+      const { company_id, ...payload } = parsed.data;
+      const response = await platformFetch(`companies/${company_id}/super-admins`, session.accessToken, payload);
+      if (!response.ok) return error("super_admin_creation_failed", response.status);
+      return new NextResponse(null, { status: 201, headers: { "Cache-Control": "no-store" } });
+    }
+
+    const parsed = platformCompanyCreateSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return error("invalid_request", 400);
     const payload = { ...parsed.data, hris_url: parsed.data.hris_url || undefined };
     const response = await platformFetch("companies", session.accessToken, payload);
     if (!response.ok) return error("company_creation_failed", response.status);
     return new NextResponse(null, { status: 201, headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return error("service_unavailable", 503);
+  }
+}
+
+export async function PATCH(request: NextRequest, { params }: { params: Promise<{ action: string }> }) {
+  if (!sameOrigin(request)) return error("forbidden", 403);
+  const { action } = await params;
+  if (action !== "companies") return error("not_found", 404);
+
+  try {
+    const session = await readSession(PLATFORM_COOKIE);
+    if (!session?.accessToken) return error("authentication_failed", 401);
+    const parsed = platformCompanyUpdateSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return error("invalid_request", 400);
+    const { company_id, ...payload } = parsed.data;
+    const response = await platformFetch(`companies/${company_id}`, session.accessToken, payload, "PATCH");
+    if (!response.ok) return error("company_update_failed", response.status);
+    return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
   } catch {
     return error("service_unavailable", 503);
   }

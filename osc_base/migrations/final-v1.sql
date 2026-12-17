@@ -164,6 +164,7 @@ CREATE TABLE public.trx_user_company_role (
     role_id uuid NOT NULL,
     granted_at timestamptz NOT NULL DEFAULT now(),
     is_active boolean NOT NULL DEFAULT true,
+    platform_scope boolean NOT NULL DEFAULT false,
     CONSTRAINT trx_user_role_user_company_role_key UNIQUE (user_id, company_id, role_id),
     CONSTRAINT trx_user_role_user_id_company_id_fkey FOREIGN KEY (user_id, company_id)
         REFERENCES public.trx_user_company_access (user_id, company_id) ON DELETE CASCADE,
@@ -593,21 +594,15 @@ ON CONFLICT (module_id, sub_code) DO UPDATE SET
     route_path = COALESCE(submodule.route_path, EXCLUDED.route_path);
 
 INSERT INTO public.dat_role (code, name, description) VALUES
-    ('SUPER_ADMIN', 'Super Administrator', 'Administrasi penuh setelah role ditugaskan ke perusahaan.'),
-    ('COMPANY_ADMIN', 'Company Administrator', 'Administrasi pengguna dan peran pada perusahaan penugasan.'),
-    ('OPERATOR', 'Operator', 'Hak operasional diberikan melalui matriks perusahaan.'),
-    ('AUDITOR', 'Auditor', 'Akses untuk melihat pengguna dan peran pada perusahaan penugasan.')
+    ('SA', 'Super Administrator', 'Administrasi pada perusahaan penugasan.'),
+    ('CA', 'Company Administrator', 'Administrasi pengguna dan peran pada perusahaan penugasan.')
 ON CONFLICT (code) WHERE company_id IS NULL DO NOTHING;
 
 INSERT INTO public.trx_role_permission (role_id, sub_module_id, can_view, can_create, can_update, can_delete, can_export)
-SELECT r.id, s.sub_module_id, true,
-       r.code IN ('SUPER_ADMIN', 'COMPANY_ADMIN'),
-       r.code IN ('SUPER_ADMIN', 'COMPANY_ADMIN'),
-       r.code = 'SUPER_ADMIN', r.code = 'SUPER_ADMIN'
-FROM public.dat_role r
-CROSS JOIN public.dat_sub_module s
+SELECT r.id, s.sub_module_id, true, true, true, r.code = 'SA', r.code = 'SA'
+FROM public.dat_role r CROSS JOIN public.dat_sub_module s
 WHERE r.company_id IS NULL
-  AND (r.code = 'SUPER_ADMIN' OR (r.code IN ('COMPANY_ADMIN', 'AUDITOR') AND s.sub_code IN ('SM01', 'SM02')))
+  AND (r.code = 'SA' OR (r.code = 'CA' AND s.sub_code IN ('SM01', 'SM02')))
 ON CONFLICT (role_id, sub_module_id) DO NOTHING;
 
 -- 04. Antrean dan fungsi agregasi
@@ -980,8 +975,7 @@ ON CONFLICT (module_id, sub_code) DO NOTHING;
 INSERT INTO public.trx_role_permission (role_id, sub_module_id, can_view, can_create, can_update, can_delete, can_export)
 SELECT role.id, submodule.sub_module_id, true, true, true, true, true
 FROM public.dat_role role CROSS JOIN public.dat_sub_module submodule
-WHERE ((role.company_id IS NULL AND role.code = 'SUPER_ADMIN')
-       OR (role.company_id IS NOT NULL AND role.code = 'ROLE_SUPER_ADMIN'))
+WHERE role.company_id IS NULL AND role.code = 'SA'
   AND submodule.sub_code IN ('AM04', 'AM05', 'AM06', 'AM07')
 ON CONFLICT (role_id, sub_module_id) DO NOTHING;
 
@@ -1012,12 +1006,10 @@ FROM public.dat_module WHERE code = 'SM'
 ON CONFLICT (module_id, sub_code) DO NOTHING;
 
 INSERT INTO public.trx_role_permission (role_id, sub_module_id, can_view, can_create, can_update, can_delete, can_export)
-SELECT r.id, m.sub_module_id, true, true, true,
-       r.code IN ('SUPER_ADMIN', 'ROLE_SUPER_ADMIN'), r.code IN ('SUPER_ADMIN', 'ROLE_SUPER_ADMIN')
+SELECT r.id, m.sub_module_id, true, true, true, r.code = 'SA', r.code = 'SA'
 FROM public.dat_role r CROSS JOIN public.dat_sub_module m
 WHERE m.sub_code = 'SM00'
-  AND ((r.company_id IS NULL AND r.code IN ('SUPER_ADMIN', 'COMPANY_ADMIN'))
-    OR (r.company_id IS NOT NULL AND r.code IN ('ROLE_SUPER_ADMIN', 'ROLE_COMPANY_ADMIN')))
+  AND r.company_id IS NULL AND r.code IN ('SA', 'CA')
 ON CONFLICT (role_id, sub_module_id) DO NOTHING;
 
 CREATE VIEW public.settings_company_record AS
@@ -1031,7 +1023,7 @@ DECLARE
     scope_id uuid := NULLIF(current_setting('omnisight.company_id', true), '')::uuid;
     platform boolean;
 BEGIN
-    SELECT bool_or(r.company_id IS NULL AND r.code = 'SUPER_ADMIN') INTO platform
+    SELECT bool_or(a.platform_scope AND r.company_id IS NULL AND r.code = 'SA') INTO platform
     FROM public.trx_auth_session s
     JOIN public.dat_company c ON c.id = s.company_id AND c.is_active
     JOIN public.dat_user u ON u.id = s.user_id AND u.status = 'ACTIVE'
@@ -1076,8 +1068,8 @@ BEGIN
         RETURNING id INTO target_id;
 
         INSERT INTO public.trx_user_company_access (user_id, company_id) VALUES (actor, target_id);
-        INSERT INTO public.trx_user_company_role (user_id, company_id, role_id)
-        VALUES (actor, target_id, (SELECT id FROM public.dat_role WHERE company_id IS NULL AND code = 'SUPER_ADMIN'));
+        INSERT INTO public.trx_user_company_role (user_id, company_id, role_id, platform_scope)
+        VALUES (actor, target_id, (SELECT id FROM public.dat_role WHERE company_id IS NULL AND code = 'SA'), true);
     ELSE
         SELECT is_active INTO was_active FROM public.dat_company WHERE id = target FOR UPDATE;
         IF NOT FOUND THEN
@@ -1227,7 +1219,7 @@ CREATE POLICY mcp_logs_company ON public.log_mcp_invocations
 INSERT INTO public.trx_role_permission (role_id, sub_module_id, can_view, can_create, can_update)
 SELECT r.id, s.sub_module_id, true, true, true
 FROM public.dat_role r CROSS JOIN public.dat_sub_module s
-WHERE r.code = CASE WHEN r.company_id IS NULL THEN 'SUPER_ADMIN' ELSE 'ROLE_SUPER_ADMIN' END
+WHERE r.company_id IS NULL AND r.code = 'SA'
   AND s.sub_code = 'GW01'
 ON CONFLICT (role_id, sub_module_id) DO NOTHING;
 
@@ -1281,7 +1273,7 @@ REVOKE ALL ON FUNCTION public.nginx_grant_runtime() FROM PUBLIC;
 INSERT INTO public.trx_role_permission (role_id, sub_module_id, can_view, can_create, can_update, can_delete)
 SELECT r.id, s.sub_module_id, true, true, true, true
 FROM public.dat_role r CROSS JOIN public.dat_sub_module s
-WHERE r.code = CASE WHEN r.company_id IS NULL THEN 'SUPER_ADMIN' ELSE 'ROLE_SUPER_ADMIN' END
+WHERE r.company_id IS NULL AND r.code = 'SA'
   AND s.sub_code = 'NM01'
 ON CONFLICT (role_id, sub_module_id) DO NOTHING;
 
@@ -1650,7 +1642,7 @@ REVOKE ALL ON FUNCTION public.siem_grant_runtime() FROM PUBLIC;
 INSERT INTO public.trx_role_permission (role_id, sub_module_id, can_view, can_create, can_update, can_delete)
 SELECT r.id, s.sub_module_id, true, true, false, true
 FROM public.dat_role r CROSS JOIN public.dat_sub_module s
-WHERE r.code = CASE WHEN r.company_id IS NULL THEN 'SUPER_ADMIN' ELSE 'ROLE_SUPER_ADMIN' END
+WHERE r.company_id IS NULL AND r.code = 'SA'
   AND s.sub_code = 'SC01'
 ON CONFLICT (role_id, sub_module_id) DO NOTHING;
 
@@ -1715,7 +1707,7 @@ REVOKE ALL ON FUNCTION public.pam_grant_runtime() FROM PUBLIC;
 INSERT INTO public.trx_role_permission (role_id, sub_module_id, can_view, can_create, can_update, can_delete)
 SELECT r.id, s.sub_module_id, true, true, false, true
 FROM public.dat_role r CROSS JOIN public.dat_sub_module s
-WHERE r.code = CASE WHEN r.company_id IS NULL THEN 'SUPER_ADMIN' ELSE 'ROLE_SUPER_ADMIN' END
+WHERE r.company_id IS NULL AND r.code = 'SA'
   AND s.sub_code = 'PM01'
 ON CONFLICT (role_id, sub_module_id) DO NOTHING;
 
@@ -1916,8 +1908,7 @@ SELECT role.id, submodule.sub_module_id, true
 FROM public.dat_role AS role
 CROSS JOIN public.dat_sub_module AS submodule
 WHERE submodule.sub_code = 'SM03'
-  AND ((role.company_id IS NULL AND role.code IN ('SUPER_ADMIN', 'AUDITOR'))
-       OR (role.company_id IS NOT NULL AND role.code IN ('ROLE_SUPER_ADMIN', 'ROLE_AUDITOR')))
+  AND role.company_id IS NULL AND role.code = 'SA'
 ON CONFLICT (role_id, sub_module_id) DO NOTHING;
 
 CREATE FUNCTION public.audit_grant_runtime()
@@ -2070,8 +2061,7 @@ SELECT role.id, submodule.sub_module_id, true, true, true
 FROM public.dat_role AS role
 CROSS JOIN public.dat_sub_module AS submodule
 WHERE submodule.sub_code = 'DM01'
-  AND ((role.company_id IS NULL AND role.code = 'SUPER_ADMIN')
-       OR (role.company_id IS NOT NULL AND role.code = 'ROLE_SUPER_ADMIN'))
+  AND role.company_id IS NULL AND role.code = 'SA'
 ON CONFLICT (role_id, sub_module_id) DO NOTHING;
 
 CREATE FUNCTION public.dms_grant_runtime()
@@ -2235,8 +2225,7 @@ SELECT role.id, submodule.sub_module_id, true, true
 FROM public.dat_role AS role
 CROSS JOIN public.dat_sub_module AS submodule
 WHERE submodule.sub_code = 'FB01'
-  AND ((role.company_id IS NULL AND role.code = 'SUPER_ADMIN')
-       OR (role.company_id IS NOT NULL AND role.code = 'ROLE_SUPER_ADMIN'))
+  AND role.company_id IS NULL AND role.code = 'SA'
 ON CONFLICT (role_id, sub_module_id) DO NOTHING;
 
 CREATE FUNCTION public.financial_grant_runtime()
@@ -2415,8 +2404,7 @@ INSERT INTO public.trx_role_permission (role_id, sub_module_id, can_view, can_cr
 SELECT r.id, s.sub_module_id, true, true, true
 FROM public.dat_role r CROSS JOIN public.dat_sub_module s
 WHERE s.sub_code = 'TC01'
-  AND ((r.company_id IS NULL AND r.code = 'SUPER_ADMIN')
-       OR (r.company_id IS NOT NULL AND r.code = 'ROLE_SUPER_ADMIN'))
+  AND r.company_id IS NULL AND r.code = 'SA'
 ON CONFLICT (role_id, sub_module_id) DO NOTHING;
 
 CREATE FUNCTION public.ticketing_grant_runtime() RETURNS void
@@ -2686,8 +2674,7 @@ ON CONFLICT (module_id, sub_code) DO NOTHING;
 INSERT INTO public.trx_role_permission (role_id, sub_module_id, can_view, can_create, can_export)
 SELECT r.id, s.sub_module_id, true, true, true
 FROM public.dat_role r CROSS JOIN public.dat_sub_module s
-WHERE s.sub_code = 'RP01' AND ((r.company_id IS NULL AND r.code = 'SUPER_ADMIN')
-    OR (r.company_id IS NOT NULL AND r.code = 'ROLE_SUPER_ADMIN'))
+WHERE s.sub_code = 'RP01' AND r.company_id IS NULL AND r.code = 'SA'
 ON CONFLICT (role_id, sub_module_id) DO NOTHING;
 
 REVOKE ALL ON FUNCTION public.reporting_seed_templates(uuid), public.reporting_seed_new_company(),
@@ -2748,7 +2735,7 @@ GRANT SELECT, INSERT, UPDATE (password_hash, updated_at)
 GRANT SELECT (role_id, role_code, role_name, description) ON public.dat_role TO omnisight_user;
 GRANT SELECT ON public.dat_module, public.dat_sub_module, public.trx_role_permission,
     public.trx_user_area_access TO omnisight_user;
-GRANT SELECT (user_id, company_id, role_id, granted_at, is_active)
+GRANT SELECT (user_id, company_id, role_id, granted_at, is_active, platform_scope)
     ON public.trx_user_company_role TO omnisight_user;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.trx_auth_session TO omnisight_user;
 GRANT INSERT ON public.log_activity, public.log_hris_auth TO omnisight_user;

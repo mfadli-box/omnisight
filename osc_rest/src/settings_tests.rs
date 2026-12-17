@@ -107,7 +107,7 @@ async fn settings_postgres_enforces_scope_and_admin_role() {
     let repo = Arc::new(SettingsRepository(runtime.clone()));
     let app = app_for(runtime, crypto.clone(), repo.clone());
     let platform = token(&admin, &crypto, HQ, ADMIN).await;
-    // Fixture menaruh SUPER_ADMIN di klaim token, termasuk bagi Company Admin.
+    // Fixture menaruh SA di klaim token, termasuk bagi Company Admin.
     let company_manager = token(&admin, &crypto, WEST, COMPANY_ADMIN).await;
     let hq_area: Uuid = sqlx::query_scalar(
         "SELECT id FROM public.dat_area WHERE company_id=$1 AND code='AREA-HQ-DC'",
@@ -285,7 +285,7 @@ async fn settings_postgres_enforces_scope_and_admin_role() {
     )
     .await;
     let global_role: Uuid = sqlx::query_scalar(
-        "SELECT id FROM public.dat_role WHERE company_id IS NULL AND code='SUPER_ADMIN'",
+        "SELECT id FROM public.dat_role WHERE company_id IS NULL AND code='SA'",
     )
     .fetch_one(&admin)
     .await

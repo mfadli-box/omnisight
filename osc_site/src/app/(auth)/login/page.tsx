@@ -2,6 +2,7 @@ import { companies } from "@/lib/companies";
 import { readSession } from "@/lib/session";
 import { pageFor } from "@/components/layout/navigation";
 import { LoginForm } from "@/features/auth/LoginForm";
+import { AuthShell } from "@/components/layout/AuthShell";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ company?: string; next?: string }> }) {
   const { company, next } = await searchParams;
@@ -25,14 +26,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   }
   const selected = company && available.has(company) ? company : "";
   const destination = typeof next === "string" ? pageFor(next)?.href ?? "/dashboard" : "/dashboard";
-  return <main className="login-page">
-    <div className="login-intro">
-      <div className="brand">◈ OmniSight</div>
-      <h1>Operasi infrastruktur</h1>
-      <p>Pantau layanan, aset, dan aktivitas perusahaan Anda.</p>
-    </div>
-    <div className="login-panel">
-      <LoginForm companies={[...available.values()]} initialCompany={selected} destination={destination} />
-    </div>
-  </main>;
+  return <AuthShell>
+    <LoginForm companies={[...available.values()]} initialCompany={selected} destination={destination} />
+  </AuthShell>;
 }

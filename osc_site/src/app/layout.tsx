@@ -1,5 +1,6 @@
-import "@fontsource-variable/inter";
+import "@fontsource-variable/geist";
 import "./globals.css";
+import "./studio-admin.css";
 import { ThemeProvider } from "@/components/theme-provider";
 
 export const metadata = { title: "OmniSight", description: "Infrastructure intelligence" };

@@ -1,5 +1,6 @@
 **
 !Dockerfile
+!LICENSE.studio-admin
 !Cargo.toml
 !Cargo.lock
 !go.mod

@@ -1,19 +1,23 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{rejection::JsonRejection, DefaultBodyLimit, State},
+    extract::{rejection::JsonRejection, DefaultBodyLimit, Path, State},
     http::{HeaderMap, StatusCode},
     middleware,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, patch, post},
     Json, Router,
 };
 use serde::Deserialize;
 use serde_json::json;
+use uuid::Uuid;
 
 use crate::{
     application::{
-        use_cases::platform::{CreateCompany, PlatformError, PlatformService, PlatformStore},
+        use_cases::platform::{
+            CreateCompany, PlatformError, PlatformService, PlatformStore, TenantAdminInput,
+            UpdateCompany,
+        },
         Security,
     },
     domain::traits::hris_repository::HrisClient,
@@ -32,6 +36,14 @@ pub fn router(
         .route(
             "/api/v1/platform/companies",
             get(companies).post(create_company),
+        )
+        .route(
+            "/api/v1/platform/companies/{company_id}",
+            patch(update_company),
+        )
+        .route(
+            "/api/v1/platform/companies/{company_id}/super-admins",
+            post(create_tenant_super_admin),
         )
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn(no_store))
@@ -84,20 +96,52 @@ async fn create_company(
     let id = service
         .create_company(claims, auth_input(input)?)
         .await
-        .map_err(|error| match error {
-            PlatformError::Auth(error) => ApiError(error).into_response(),
-            PlatformError::Conflict => (
-                StatusCode::CONFLICT,
-                Json(json!({"error": "already_exists"})),
-            )
-                .into_response(),
-            PlatformError::Invalid => (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"error": "invalid_request"})),
-            )
-                .into_response(),
-        })?;
+        .map_err(IntoResponse::into_response)?;
     Ok((StatusCode::CREATED, Json(json!({ "company_id": id }))))
+}
+
+async fn update_company(
+    State(service): State<Arc<PlatformService>>,
+    headers: HeaderMap,
+    Path(target): Path<Uuid>,
+    input: Result<Json<UpdateCompany>, JsonRejection>,
+) -> Result<StatusCode, Response> {
+    let claims = bearer(&headers)
+        .and_then(|token| service.claims(&token).map_err(ApiError))
+        .map_err(IntoResponse::into_response)?;
+    service
+        .update_company(claims, target, auth_input(input)?)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn create_tenant_super_admin(
+    State(service): State<Arc<PlatformService>>,
+    headers: HeaderMap,
+    Path(target): Path<Uuid>,
+    input: Result<Json<TenantAdminInput>, JsonRejection>,
+) -> Result<impl IntoResponse, Response> {
+    let claims = bearer(&headers)
+        .and_then(|token| service.claims(&token).map_err(ApiError))
+        .map_err(IntoResponse::into_response)?;
+    let id = service
+        .create_tenant_super_admin(claims, target, auth_input(input)?)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    Ok((StatusCode::CREATED, Json(json!({"user_id": id}))))
+}
+
+impl IntoResponse for PlatformError {
+    fn into_response(self) -> Response {
+        let (status, error) = match self {
+            Self::Auth(error) => return ApiError(error).into_response(),
+            Self::Conflict => (StatusCode::CONFLICT, "already_exists"),
+            Self::Invalid => (StatusCode::BAD_REQUEST, "invalid_request"),
+            Self::NotFound => (StatusCode::NOT_FOUND, "not_found"),
+        };
+        (status, Json(json!({ "error": error }))).into_response()
+    }
 }
 
 async fn logout(

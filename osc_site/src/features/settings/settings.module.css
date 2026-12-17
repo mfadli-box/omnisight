@@ -33,7 +33,6 @@
   padding: 18px;
 }
 
-.tableCard :global(.table-tools) { margin-top: 0; }
 .tableCard table { min-width: 520px; }
 .tableCard th, .tableCard td { vertical-align: middle; }
 .tableCard td time { white-space: nowrap; }
@@ -202,8 +201,6 @@
 @media (max-width: 560px) {
   .heading { align-items: flex-start; flex-direction: column; }
   .tableCard { padding: 12px; }
-  .tableCard :global(.table-tools) { flex-wrap: wrap; }
-  .tableCard :global(.table-tools) > input { width: 100%; }
   .dialog { padding: 17px; }
 }
 
