@@ -84,16 +84,60 @@ impl TelemetryRepository for PgTelemetryRepository {
             .bind(company_id.to_string())
             .execute(&mut *tx)
             .await?;
+        // The agent row lock serializes retries, including a retry through another listener.
+        let buffered = payload["buffered"] == true;
+        let sample_time = if buffered {
+            payload["collected_at"]
+                .as_str()
+                .and_then(|s| s.parse::<DateTime<Utc>>().ok())
+                .filter(|t| *t <= received_at && *t >= received_at - chrono::Duration::minutes(7))
+                .ok_or(IngestError::InvalidPayload)?
+        } else {
+            received_at
+        };
+        if let Some(id) = payload["sample_id"].as_str() {
+            if sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM public.trx_agent_telemetry
+                WHERE company_id=$1 AND agent_id=$2 AND received_at >= now() - interval '15 minutes'
+                AND payload->>'sample_id'=$3)",
+            )
+            .bind(company_id)
+            .bind(sample.agent_id)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?
+            {
+                tx.commit().await?;
+                return Ok(());
+            }
+        }
+        if !buffered && payload.get("active_endpoint").is_some() {
+            sqlx::query("WITH prev AS (
+                SELECT jsonb_build_object('origin',payload->>'active_endpoint','role',payload->>'endpoint_role') AS state
+                FROM public.trx_agent_telemetry WHERE company_id=$1 AND agent_id=$2
+                AND payload->>'buffered' IS DISTINCT FROM 'true'
+                ORDER BY received_at DESC,id DESC LIMIT 1)
+                INSERT INTO public.log_audit_trail(company_id,action_type,module_code,resource_id,old_state,new_state)
+                SELECT $1,'AGENT_ENDPOINT_CHANGED','MS01',$2,(SELECT state FROM prev),$3::jsonb
+                WHERE (SELECT state FROM prev) IS DISTINCT FROM $3::jsonb")
+                .bind(company_id).bind(sample.agent_id)
+                .bind(sqlx::types::Json(serde_json::json!({"origin":payload["active_endpoint"],"role":payload["endpoint_role"]})))
+                .execute(&mut *tx).await?;
+        }
         sqlx::query(
             "INSERT INTO public.trx_agent_telemetry (company_id, agent_id, received_at, payload)
              VALUES ($1, $2, $3, $4)",
         )
         .bind(company_id)
         .bind(sample.agent_id)
-        .bind(received_at)
+        .bind(sample_time)
         .bind(sqlx::types::Json(payload))
         .execute(&mut *tx)
         .await?;
+        if buffered {
+            tx.commit().await?;
+            return Ok(());
+        }
         sqlx::query(
             "INSERT INTO public.trx_telemetry_latest (agent_id, received_at, payload)
              VALUES ($1, now(), $2)
@@ -116,6 +160,8 @@ pub struct TelemetryAgent {
     server_id: Option<Uuid>,
     credential_active: bool,
     hostname: Option<String>,
+    active_endpoint: Option<String>,
+    endpoint_role: Option<String>,
     status: String,
     last_seen_at: Option<DateTime<Utc>>,
 }
@@ -133,6 +179,27 @@ pub struct TelemetryMetrics {
 }
 
 impl PgTelemetryRepository {
+    pub(super) async fn record_endpoint_plan(
+        &self,
+        actor: AuthSession,
+        agent: &str,
+        plan: Value,
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.0.begin().await?;
+        sqlx::query("SELECT set_config('omnisight.company_id', $1, true)")
+            .bind(actor.company_id.to_string())
+            .execute(&mut *tx)
+            .await?;
+        let result=sqlx::query(
+            "INSERT INTO public.log_audit_trail(company_id,user_id,module_code,action_type,resource_id,new_state,http_status)
+             SELECT company_id,$3,'MS01','AGENT_ENDPOINT_PLANNED',agent_id,$4,204
+             FROM public.dat_agent WHERE company_id=$1 AND agent_id=$2 AND credential_version IS NOT NULL")
+            .bind(actor.company_id).bind(agent).bind(actor.user_id).bind(sqlx::types::Json(plan))
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(result.rows_affected() == 1)
+    }
+
     pub(super) async fn change_identity(
         &self,
         actor: AuthSession,
@@ -162,16 +229,26 @@ impl PgTelemetryRepository {
             .bind(company_id.to_string())
             .execute(&mut *tx)
             .await?;
-        let agents = sqlx::query_as::<_, (String, Option<Uuid>, bool, Option<String>, String, Option<DateTime<Utc>>)>(
+        type AgentRow = (
+            String,
+            Option<Uuid>,
+            bool,
+            Option<String>,
+            String,
+            Option<DateTime<Utc>>,
+            Option<String>,
+            Option<String>,
+        );
+        let agents = sqlx::query_as::<_, AgentRow>(
             "SELECT a.agent_id, a.server_id, a.credential_version IS NOT NULL, latest.hostname,
                 CASE WHEN a.credential_version IS NOT NULL AND a.status = 'ONLINE' AND a.last_seen_at >= now() - interval '5 minutes'
                     THEN 'ONLINE' ELSE 'OFFLINE' END AS status,
-                a.last_seen_at
+                a.last_seen_at, latest.active_endpoint, latest.endpoint_role
              FROM public.dat_agent a
              LEFT JOIN LATERAL (
-                SELECT t.payload ->> 'hostname' AS hostname
+                SELECT t.payload ->> 'hostname' AS hostname, t.payload->>'active_endpoint' AS active_endpoint, t.payload->>'endpoint_role' AS endpoint_role
                 FROM public.trx_agent_telemetry t
-                WHERE t.company_id = a.company_id AND t.agent_id = a.agent_id
+                WHERE t.company_id = a.company_id AND t.agent_id = a.agent_id AND t.payload->>'buffered' IS DISTINCT FROM 'true'
                 ORDER BY t.received_at DESC, t.id DESC LIMIT 1
              ) latest ON true
              WHERE a.company_id = $1
@@ -182,13 +259,13 @@ impl PgTelemetryRepository {
         .await?
         .into_iter()
         .map(
-            |(agent_id, server_id, credential_active, hostname, status, last_seen_at)| TelemetryAgent {
+            |(agent_id, server_id, credential_active, hostname, status, last_seen_at, active_endpoint, endpoint_role)| TelemetryAgent {
                 agent_id,
                 server_id,
                 credential_active,
                 hostname,
                 status,
-                last_seen_at,
+                last_seen_at, active_endpoint, endpoint_role,
             },
         )
         .collect::<Vec<_>>();

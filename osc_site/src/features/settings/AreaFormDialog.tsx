@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { Company } from "@/types/company";
 import { areaFormSchema, areaSchema, settingsError, type AreaRecord } from "@/features/settings/schema";
@@ -18,7 +18,7 @@ type Props = {
 
 export function AreaFormDialog({ company, record, close, saved, notifyError }: Props) {
   const [error, setError] = useState("");
-  const { register, handleSubmit, formState: { errors, isDirty, isSubmitting } } = useForm({
+  const { register, handleSubmit, control, formState: { errors, isDirty, isSubmitting } } = useForm({
     resolver: zodResolver(areaFormSchema),
     defaultValues: {
       area_code: record?.area_code ?? "",
@@ -55,7 +55,8 @@ export function AreaFormDialog({ company, record, close, saved, notifyError }: P
           error={errors.area_code?.message} {...register("area_code")} />
         <TextField id="area-name" label="Nama Area" placeholder="Nama Area" maxLength={160} required
           error={errors.area_name?.message} {...register("area_name")} />
-        <ActiveField {...register("is_active")} />
+        <Controller name="is_active" control={control} render={({ field }) =>
+          <ActiveField ref={field.ref} checked={field.value} onCheckedChange={field.onChange} onBlur={field.onBlur} />} />
       </fieldset>
       {error && <p className={styles.fieldError} role="alert">{error}</p>}
       <FormActions busy={isSubmitting} disabled={!!record && !isDirty} />

@@ -1,5 +1,6 @@
 "use client";
 
+import { Switch } from "@/components/ui/switch";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -134,10 +135,10 @@ function UserEditor({ company, options, user, onClose, onSaved, onBusy }: Omit<P
         {!user && <TextField label="Kata Sandi Lokal (opsional)" type="password" autoComplete="new-password"
           error={errors.password?.message} {...form.register("password")} />}
         <Controller control={form.control} name="is_hris_user" render={({ field }) =>
-          <div className={styles.field}><span id="user-hris-label">Pengguna HRIS</span>
-            <button type="button" role="switch" aria-labelledby="user-hris-label" aria-checked={field.value}
-              className={styles.switch} ref={field.ref} onClick={() => field.onChange(!field.value)}><span /></button>
-          </div>} />
+          <Field>
+            <FieldLabel htmlFor="user-hris">Pengguna HRIS</FieldLabel>
+            <Switch id="user-hris" checked={field.value} ref={field.ref} onBlur={field.onBlur} onCheckedChange={field.onChange} />
+          </Field>} />
       </div>
       <section className={styles.section} aria-label="Penempatan Utama">
         <h3>Penempatan Utama</h3>

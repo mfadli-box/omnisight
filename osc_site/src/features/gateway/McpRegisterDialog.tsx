@@ -1,4 +1,6 @@
 "use client";
+import { Field, FieldLabel, FieldError } from "@/components/ui/field";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { apiClient } from "@/lib/api-client";
@@ -21,12 +23,12 @@ export function McpRegisterDialog({ company, tool, close, saved }: { company: st
       <fieldset disabled={form.formState.isSubmitting}>
         <TextField id="mcp-name" label="Nama tool" value="health_check" readOnly />
         <TextField id="mcp-endpoint" label="Endpoint URL" readOnly={!!tool} {...form.register("endpoint_url")} error={form.formState.errors.endpoint_url?.message} />
-        <label className={styles.field}>Tipe autentikasi<select disabled={!!tool} {...form.register("auth_type")}><option value="none">None</option><option value="bearer">Bearer</option><option value="api_key">API key</option></select></label>
+        <Field><FieldLabel htmlFor="mcp-auth">Tipe autentikasi</FieldLabel><NativeSelect id="mcp-auth" disabled={!!tool} {...form.register("auth_type")}><option value="none">None</option><option value="bearer">Bearer</option><option value="api_key">API key</option></NativeSelect></Field>
         {auth !== "none" && <TextField id="mcp-key" label={tool ? "Kunci baru (opsional)" : "Kunci API"} type="password" autoComplete="new-password" {...form.register("api_key")} error={form.formState.errors.api_key?.message} />}
         <TextField id="mcp-rate" label="Batas per menit" type="number" min={1} max={60} {...form.register("rate_limit_per_min", { valueAsNumber: true })} error={form.formState.errors.rate_limit_per_min?.message} />
-        {tool && <ActiveField checked={active} onChange={(event) => setActive(event.target.checked)} />}
+        {tool && <ActiveField checked={active} onCheckedChange={setActive} />}
       </fieldset>
-      {error && <p role="alert">{error}</p>}
+      {error && <FieldError>{error}</FieldError>}
       <FormActions busy={form.formState.isSubmitting} disabled={false} />
     </form>
   </SettingsDialog>;

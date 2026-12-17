@@ -1,5 +1,8 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { Input, TextField } from "@/components/ui/input";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -75,21 +78,30 @@ export function LoginForm({ companies, initialCompany = "", destination = "/dash
   return <div className="login-card"><h1>{mode === "mfa" ? "Verifikasi akun" : mode === "complete" ? "Autentikasi berhasil" : "Masuk ke OmniSight"}</h1>
     <p>{mode === "mfa" ? "Masukkan kode dari aplikasi autentikator Anda." : mode === "complete" ? `Anda akan diarahkan ke ${destinationLabel} dalam beberapa detik.` : "Gunakan akun perusahaan Anda untuk melanjutkan."}</p>
     {notice && <FallbackNoticeBanner />}
-    {error && <div className="error" role="alert">{error}</div>}
-    {mode === "complete" ? <button className="login-submit login-continue" onClick={complete}>Lanjut ke {destinationLabel} <span>→</span></button> : mode === "mfa" ? <form onSubmit={mfa.handleSubmit((values) => request("mfa", values))} noValidate>
-      <label>Kode Autentikasi<input {...mfa.register("code")} inputMode="numeric" autoComplete="one-time-code" maxLength={6} aria-invalid={!!mfa.formState.errors.code} /></label>
-      {mfa.formState.errors.code && <p className="field-error" role="alert">{mfa.formState.errors.code.message}</p>}
-      <button className="login-submit" disabled={busy}>{busy ? <><LoaderCircle className="spin" size={17} /> Memverifikasi…</> : "Verifikasi kode"}</button>
+    {error && <FieldError>{error}</FieldError>}
+    {mode === "complete" ? <Button className="login-submit login-continue" onClick={complete}>Lanjut ke {destinationLabel} <span>→</span></Button> : mode === "mfa" ? <form onSubmit={mfa.handleSubmit((values) => request("mfa", values))} noValidate>
+      <TextField label="Kode Autentikasi" {...mfa.register("code")} inputMode="numeric" autoComplete="one-time-code" maxLength={6} error={mfa.formState.errors.code?.message} />
+      <Button type="submit" className="login-submit" disabled={busy}>{busy ? <><LoaderCircle className="spin" size={17} /> Memverifikasi…</> : "Verifikasi kode"}</Button>
     </form> : <form onSubmit={login.handleSubmit(submitLogin)} noValidate>
       <Controller name="company" control={login.control} render={({ field, fieldState }) =>
         <LoginCompanySelect companies={companies} value={field.value} onChange={field.onChange}
           invalid={fieldState.invalid} triggerRef={field.ref} />} />
-      {login.formState.errors.company && <p id="login-company-error" className="field-error" role="alert">{login.formState.errors.company.message}</p>}
-      <label>Nama Pengguna<input {...login.register("username")} autoComplete="username" aria-invalid={!!login.formState.errors.username} /></label>
-      {login.formState.errors.username && <p className="field-error" role="alert">{login.formState.errors.username.message}</p>}
-      <label>Kata Sandi<span className="password-field"><input {...login.register("password")} type={showPassword ? "text" : "password"} autoComplete="current-password" aria-invalid={!!login.formState.errors.password} /><button type="button" aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></span></label>
-      {login.formState.errors.password && <p className="field-error" role="alert">{login.formState.errors.password.message}</p>}
-      <button className="login-submit" disabled={busy}>{busy ? <><LoaderCircle className="spin" size={17} /> Memproses…</> : <>Lanjutkan <span>→</span></>}</button>
+      <FieldError id="login-company-error">{login.formState.errors.company?.message}</FieldError>
+      <TextField label="Nama Pengguna" {...login.register("username")} autoComplete="username" error={login.formState.errors.username?.message} />
+      <Field data-invalid={!!login.formState.errors.password}>
+        <FieldLabel htmlFor="login-password">Kata Sandi</FieldLabel>
+        <span className="password-field">
+          <Input id="login-password" {...login.register("password")} type={showPassword ? "text" : "password"}
+            autoComplete="current-password" aria-invalid={!!login.formState.errors.password}
+            aria-describedby={login.formState.errors.password ? "login-password-error" : undefined} />
+          <Button variant="ghost" size="icon" aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
+            aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>
+            {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+          </Button>
+        </span>
+        <FieldError id="login-password-error">{login.formState.errors.password?.message}</FieldError>
+      </Field>
+      <Button type="submit" className="login-submit" disabled={busy}>{busy ? <><LoaderCircle className="spin" size={17} /> Memproses…</> : <>Lanjutkan <span>→</span></>}</Button>
     </form>}
     <div className="login-foot"><Link href="/platform/login">Masuk sebagai Admin Platform</Link></div>
   </div>;

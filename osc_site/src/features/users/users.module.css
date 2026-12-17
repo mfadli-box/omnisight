@@ -29,12 +29,6 @@
 .assignment :global(.combobox) { grid-template-columns: minmax(0, 1fr); }
 .assignment > button { justify-self: end; }
 .formActions { justify-content: end; margin-top: 18px; }
-.switch {
-  display: inline-flex; align-items: center; justify-self: start; height: 24px; width: 43px;
-  border: 1px solid var(--border); background: var(--muted); border-radius: 99px; padding: 3px;
-}
-.switch span { height: 16px; width: 16px; border-radius: 50%; background: white; }
-.switch[aria-checked="true"] { justify-content: end; background: #087c69; }
 .toast {
   position: fixed; z-index: 45; inset: auto 18px 18px auto; max-width: calc(100vw - 36px);
   display: flex; align-items: center; gap: 9px; padding: 9px 11px;

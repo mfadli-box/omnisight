@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
 type ButtonProps = ComponentProps<"button"> & {
-  variant?: "default" | "outline";
+  variant?: "default" | "outline" | "ghost" | "destructive";
   size?: "default" | "icon";
 };
 

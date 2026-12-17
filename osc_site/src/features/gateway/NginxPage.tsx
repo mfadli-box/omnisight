@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useWorkspaceCompany } from "@/components/layout/workspace-company";
 import { useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
@@ -72,14 +73,14 @@ function Workspace({ company }: { company: Company }) {
   return <section className={`${styles.directory} grid-cols-1`}>
     <header className={styles.heading}>
       <div><h1>Nginx Reverse Proxy</h1><p>{company.name}</p></div>
-      <button type="button" className={styles.primary} disabled={!data || !safe || !!pending} onClick={() => setDialog({ kind: "create" })}><Plus size={17} />Tambah host</button>
+      <Button type="button" disabled={!data || !safe || !!pending} onClick={() => setDialog({ kind: "create" })}><Plus size={17} />Tambah host</Button>
     </header>
 
     <Card className="flex flex-wrap items-center justify-between gap-4 border-[var(--border)] bg-[var(--surface)] p-4">
       <div className="flex flex-wrap items-center gap-3"><h2 className="font-semibold">Nginx Engine</h2><Badge className="border border-[var(--border)]" aria-live="polite">{engine}</Badge></div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={styles.secondary} disabled={!!pending || !!dialog} onClick={() => void control("test")}><CircleCheck size={16} />{pending === "test" ? "Menguji…" : "Test Config"}</button>
-        <button type="button" className={styles.secondary} disabled={!!pending || !!dialog} onClick={() => void control("reload")}><RefreshCw size={16} />{pending === "reload" ? "Meminta reload…" : "Reload Nginx"}</button>
+        <Button type="button" variant="outline" disabled={!!pending || !!dialog} onClick={() => void control("test")}><CircleCheck size={16} />{pending === "test" ? "Menguji…" : "Test Config"}</Button>
+        <Button type="button" variant="outline" disabled={!!pending || !!dialog} onClick={() => void control("reload")}><RefreshCw size={16} />{pending === "reload" ? "Meminta reload…" : "Reload Nginx"}</Button>
       </div>
     </Card>
 
@@ -99,9 +100,9 @@ function Workspace({ company }: { company: Company }) {
                   remove={(host) => { setDeleteError(""); setDialog({ kind: "delete", host }); }} />
               </Tabs.Content>)}
             {data.total > batchSize && <div className="mt-4 flex flex-wrap items-center gap-3">
-              <button type="button" className={styles.secondary} disabled={page === 1} onClick={() => setPage(page - 1)}>Muat kelompok sebelumnya</button>
+              <Button type="button" variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>Muat kelompok sebelumnya</Button>
               <span>Kelompok {page} dari {Math.ceil(data.total / batchSize)}</span>
-              <button type="button" className={styles.secondary} disabled={page * batchSize >= data.total} onClick={() => setPage(page + 1)}>Muat kelompok berikutnya</button>
+              <Button type="button" variant="outline" disabled={page * batchSize >= data.total} onClick={() => setPage(page + 1)}>Muat kelompok berikutnya</Button>
             </div>}
           </>}
       </div>
@@ -114,8 +115,8 @@ function Workspace({ company }: { company: Company }) {
         <p>Penghapusan host akan menghapus rute dan pool upstream terkait.</p>
         {deleteError && <p role="alert" className={styles.fieldError}>{deleteError}</p>}
         <div className={styles.formActions}>
-          <button type="button" className={styles.secondary} disabled={pending === "delete"} onClick={() => setDialog(undefined)}>Batal</button>
-          <button type="submit" className={styles.primary} disabled={pending === "delete"}>{pending === "delete" ? "Menghapus…" : "Hapus host"}</button>
+          <Button type="button" variant="outline" disabled={pending === "delete"} onClick={() => setDialog(undefined)}>Batal</Button>
+          <Button type="submit" disabled={pending === "delete"}>{pending === "delete" ? "Menghapus…" : "Hapus host"}</Button>
         </div>
       </form>
     </SettingsDialog>}

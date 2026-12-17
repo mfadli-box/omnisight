@@ -117,3 +117,15 @@ Untuk perusahaan yang diminta, gunakan kode `CKU` dan nama `PT Circleka Indonesi
 Jalankan `cargo test --locked` dan `cargo clippy --locked --all-targets -- -D warnings` dari `osc_rest/`. Uji Python di [test_rest_stack.py](../osc_docs/test_flows/test_rest_stack.py) memakai dua proyek Compose uji dan root yang diprovisikan pada volume baru. Tentukan nama proyek basis data yang berakhiran `-check` lewat `OMNISIGHT_DB_TEST_PROJECT` dan direktori secret fixture melalui `OMNISIGHT_REST_TEST_SECRETS`. Uji membuat data fixture pada proyek itu.
 
 Modul yang dipulihkan mencakup Settings, RBAC, audit, MCP, pengelolaan Nginx, CMDB dan IPAM, monitoring, alert, SIEM, PAM, DMS, finansial, tiket, dan pelaporan. Aktivasi konektor eksternal memerlukan konfigurasi masing-masing. Prosedur PostgreSQL menyediakan agregasi dan pemeliharaan berkala. Eksekusi terjadwal mengikuti tahap `osc_auto`. Catatan `notes/20261207-*` dan `notes/20261208-*` mendokumentasikan implementasi terdahulu.
+
+## A2.1 — audit perpindahan endpoint
+
+Administrator berizin ubah MS01 dapat mencatat rencana untuk agen aktif di perusahaan sesi melalui `POST /api/v1/telemetry/agents/{agent_id}/endpoint-plan` dengan Bearer token dan `X-Company-ID`. Gunakan origin HTTPS tanpa path, query, fragmen atau kredensial. Nilai secondary boleh tidak disertakan.
+
+```json
+{"primary":"https://utama.example.org:8443","secondary":"https://cadangan.example.org:8443"}
+```
+
+Respons 204 menandakan pencatatan AGENT_ENDPOINT_PLANNED beserta user_id dan perusahaan di log_audit_trail. Rencana tidak mengubah tujuan agen dari jarak jauh. Terapkan konfigurasi pada host. Riwayat AGENT_ENDPOINT_CHANGED mencatat laporan pertama dan perubahan origin atau peran dari sampel langsung bertanda tangan. Nilai ini berasal dari agen, sehingga tidak membuktikan identitas operator yang mengubah konfigurasi lokal. Bandingkan dengan rencana administrator berdasarkan company_id, resource_id dan waktu. API metrics mengembalikan active_endpoint dan endpoint_role pada inventaris MS01. Klien lama dapat menghasilkan nilai null.
+
+Retry memakai nonce baru dengan sample_id tetap. Kunci baris agen menyerialkan penyimpanan dan pemeriksaan duplikat dalam jendela 15 menit. Sampel buffered memakai collected_at sebagai waktu historis pada trx_agent_telemetry.received_at dengan toleransi usia maksimal tujuh menit. Sampel tersebut tidak mengganti trx_telemetry_latest atau menimbulkan perubahan endpoint. Tidak ada migrasi tambahan.

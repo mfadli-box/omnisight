@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import * as Popover from "@radix-ui/react-popover";
@@ -18,9 +19,9 @@ export function CompanySwitcher() {
 
   return <Popover.Root open={open} onOpenChange={setOpen}>
     <Popover.Trigger asChild>
-      <button className="company-trigger" aria-label="Pilih perusahaan" aria-expanded={open}>
+      <Button variant="ghost" className="company-trigger" aria-label="Pilih perusahaan" aria-expanded={open}>
         <Building2 size={17} aria-hidden="true" /><span>{selected?.name ?? "Pilih perusahaan"}</span><ChevronsUpDown size={15} aria-hidden="true" />
-      </button>
+      </Button>
     </Popover.Trigger>
     <Popover.Portal><Popover.Content className="company-popover" align="end" sideOffset={8}>
       <Command label="Cari perusahaan">

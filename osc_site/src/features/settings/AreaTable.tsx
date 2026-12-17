@@ -1,5 +1,9 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Card } from "@/components/ui/card";
 import { useWorkspaceCompany } from "@/components/layout/workspace-company";
 import { useMemo, useState } from "react";
 import { functionalUpdate, type ColumnDef, type ColumnFiltersState, type PaginationState, type SortingState } from "@tanstack/react-table";
@@ -43,12 +47,12 @@ function AreaDirectory({ company }: { company: Company }) {
   const columns = useMemo<ColumnDef<AreaRecord>[]>(() => [
     { accessorKey: "area_code", header: "Kode Area", cell: ({ row }) => <span className={styles.code}>{row.original.area_code}</span> },
     { accessorKey: "area_name", header: "Nama Area" },
-    { id: "is_active", accessorFn: (row) => row.is_active ? "Aktif" : "Nonaktif", header: "Status", enableColumnFilter: false,
+    { id: "is_active", accessorFn: (row) => row.is_active ? "Aktif" : "Non-Aktif", header: "Status", enableColumnFilter: false,
       cell: ({ row }) => <StatusBadge active={row.original.is_active} /> },
     ...(canUpdate ? [{
       id: "actions", header: "Aksi", enableHiding: false,
-      cell: ({ row }) => <button type="button" className={styles.iconButton} aria-label={`Edit ${row.original.area_code}`}
-        title={`Edit ${row.original.area_code}`} onClick={() => setDialog({ record: row.original })}><Pencil size={16} /></button>,
+      cell: ({ row }) => <Button type="button" size="icon" variant="outline" aria-label={`Edit ${row.original.area_code}`}
+        title={`Edit ${row.original.area_code}`} onClick={() => setDialog({ record: row.original })}><Pencil size={16} /></Button>,
     } satisfies ColumnDef<AreaRecord>] : []),
   ], [canUpdate]);
 
@@ -70,20 +74,21 @@ function AreaDirectory({ company }: { company: Company }) {
   return <section className={styles.directory} aria-labelledby="areas-title">
     <header className={styles.heading}>
       <div><h1 id="areas-title">Manajemen Area</h1><p className={styles.scope}><MapPin size={15} aria-hidden="true" /> {company.name}</p></div>
-      {options.data?.can_create_area && <button type="button" className={styles.primary} onClick={() => setDialog({ record: null })}>
-        <Plus size={18} aria-hidden="true" /> Tambah area
-      </button>}
+      {options.data?.can_create_area && <Button type="button" onClick={() => setDialog({ record: null })}>
+        <Plus size={18} aria-hidden="true" /> Tambah Area
+      </Button>}
     </header>
-    <div className={styles.tableCard}>
+    <Card className={styles.tableCard}>
       {options.failed ? <SettingsError message={settingsError(options.error, "area")} retry={options.refresh} /> :
         options.data ? <>
-          <label className={styles.filter}>Status area
-            <select value={status} onChange={(event) => { setStatus(event.target.value); resetPage(); }}>
-              <option value="">Semua status</option>
+          <Field className={styles.filter}>
+            <FieldLabel htmlFor="area-status">Status Area</FieldLabel>
+            <NativeSelect id="area-status" value={status} onChange={(event) => { setStatus(event.target.value); resetPage(); }}>
+              <option value="">Semua Status</option>
               <option value="true">Aktif</option>
-              <option value="false">Nonaktif</option>
-            </select>
-          </label>
+              <option value="false">Non-Aktif</option>
+            </NativeSelect>
+          </Field>
           {(areas.failed || scopeError) && <SettingsError message={scopeError ? "Respons area tidak sesuai dengan perusahaan aktif." : settingsError(areas.error, "area")}
             retry={areas.refresh} />}
           <DataTable columns={columns} data={scopeError ? [] : areas.data?.items ?? []} filename="area"
@@ -99,7 +104,7 @@ function AreaDirectory({ company }: { company: Company }) {
               globalFilter: search, onGlobalFilterChange: setSearch,
             }} />
         </> : <SettingsSkeleton />}
-    </div>
+    </Card>
     {dialog && <AreaFormDialog record={dialog.record} company={company} close={() => setDialog(null)} saved={saved}
       notifyError={(message) => notices.setNotice({ message, error: true })} />}
     {notices.notice && <SettingsToast notice={notices.notice} dismiss={notices.dismiss} />}

@@ -1,8 +1,13 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { Input } from "@/components/ui/input";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import Link from "next/link";
-import * as Dialog from "@radix-ui/react-dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { AlertTriangle, CheckCircle2, LoaderCircle, RefreshCw, X } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import styles from "./settings.module.css";
@@ -18,12 +23,12 @@ export function SettingsError({ message, retry }: { message: string; retry: () =
   return <div className={styles.loadError} role="alert">
     <AlertTriangle size={18} aria-hidden="true" />
     <span>{message}</span>
-    <button type="button" className={styles.secondary} onClick={retry}><RefreshCw size={15} /> Muat ulang</button>
+    <Button type="button" variant="outline" onClick={retry}><RefreshCw size={15} /> Muat ulang</Button>
   </div>;
 }
 
 export function StatusBadge({ active }: { active: boolean }) {
-  return <span className={`${styles.status} ${active ? styles.active : styles.inactive}`}>{active ? "Aktif" : "Inaktif"}</span>;
+  return <Badge className={`${styles.status} ${active ? styles.active : styles.inactive}`}>{active ? "Aktif" : "Inaktif"}</Badge>;
 }
 
 export type SettingsNotice = { message: string; error?: boolean; next?: string };
@@ -33,7 +38,7 @@ export function SettingsToast({ notice, dismiss }: { notice: SettingsNotice; dis
   return <div className={styles.toast}>
     <div role={notice.error ? "alert" : "status"}><Icon size={19} aria-hidden="true" /><span>{notice.message}</span></div>
     {notice.next && <Link href={notice.next}>Masuk kembali</Link>}
-    <button type="button" className={styles.iconButton} aria-label="Tutup notifikasi" onClick={dismiss}><X size={16} /></button>
+    <Button type="button" size="icon" variant="outline" aria-label="Tutup notifikasi" onClick={dismiss}><X size={16} /></Button>
   </div>;
 }
 
@@ -55,10 +60,8 @@ export function SettingsDialog({ title, description, busy, close, children }: {
   children: ReactNode;
 }) {
   const trigger = useRef<Element | null>(null);
-  return <Dialog.Root open onOpenChange={(open) => { if (!open && !busy) close(); }}>
-    <Dialog.Portal>
-      <Dialog.Overlay className={styles.overlay} />
-      <Dialog.Content className={styles.dialog}
+  return <Dialog open onOpenChange={(open) => { if (!open && !busy) close(); }}>
+      <DialogContent className={styles.dialog}
         onOpenAutoFocus={() => { trigger.current = document.activeElement; }}
         onCloseAutoFocus={(event) => {
           if (trigger.current instanceof HTMLElement && trigger.current.isConnected) {
@@ -67,13 +70,12 @@ export function SettingsDialog({ title, description, busy, close, children }: {
           }
         }}>
         <div className={styles.dialogHeading}>
-          <div><Dialog.Title>{title}</Dialog.Title><Dialog.Description>{description}</Dialog.Description></div>
-          <Dialog.Close asChild><button type="button" aria-label="Tutup dialog" className={styles.iconButton} disabled={busy}><X size={19} /></button></Dialog.Close>
+          <div><DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription></div>
+          <DialogClose asChild><Button type="button" aria-label="Tutup dialog" size="icon" variant="outline" disabled={busy}><X size={19} /></Button></DialogClose>
         </div>
         {children}
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+      </DialogContent>
+  </Dialog>;
 }
 
 export function TextField({ label, hint, error, id, ...input }: ComponentProps<"input"> & {
@@ -82,28 +84,28 @@ export function TextField({ label, hint, error, id, ...input }: ComponentProps<"
   error?: string;
 }) {
   const description = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
-  return <div className={styles.field}>
-    <label htmlFor={id}>{label}</label>
-    <input id={id} {...input} aria-invalid={!!error} aria-describedby={description} />
-    {error ? <span className={styles.fieldError} id={description}>{error}</span> :
+  return <Field className={styles.field} data-invalid={!!error}>
+    <FieldLabel htmlFor={id}>{label}</FieldLabel>
+    <Input id={id} {...input} aria-invalid={!!error} aria-describedby={description} />
+    {error ? <FieldError id={description}>{error}</FieldError> :
       hint && <span id={description}>{hint}</span>}
-  </div>;
+  </Field>;
 }
 
-export function ActiveField(input: ComponentProps<"input">) {
-  return <label className={styles.switchField}>
+export function ActiveField(props: ComponentProps<typeof Switch>) {
+  return <FieldLabel className={styles.switchField} htmlFor="settings-active">
     <span><strong>Status aktif</strong><small>Atur ketersediaan entri ini.</small></span>
-    <input {...input} type="checkbox" role="switch" aria-label="Status aktif" />
-  </label>;
+    <Switch {...props} id="settings-active" aria-label="Status aktif" />
+  </FieldLabel>;
 }
 
 export function FormActions({ busy, disabled }: { busy: boolean; disabled: boolean }) {
   return <div className={styles.formActions}>
-    <Dialog.Close asChild><button type="button" className={styles.secondary} disabled={busy}>Batal</button></Dialog.Close>
-    <button type="submit" className={styles.primary} disabled={busy || disabled}>
+    <DialogClose asChild><Button type="button" variant="outline" disabled={busy}>Batal</Button></DialogClose>
+    <Button type="submit" disabled={busy || disabled}>
       {busy && <LoaderCircle size={16} className={styles.spinner} aria-hidden="true" />}
-      {busy ? "Menyimpan…" : "Simpan perubahan"}
-    </button>
+      {busy ? "Menyimpan…" : "Simpan Perubahan"}
+    </Button>
   </div>;
 }
 

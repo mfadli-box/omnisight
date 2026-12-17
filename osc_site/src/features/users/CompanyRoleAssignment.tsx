@@ -23,7 +23,7 @@ export function CompanyRoleAssignment({ control, setValue, companies, activeComp
     !values.some((item) => item.company_id === company.id && item.role_id === role.id),
   ));
 
-  return <section className={styles.section} aria-label="Penugasan role">
+  return <section className={styles.section} aria-label="Penugasan Role">
     <div className={styles.sectionHeading}>
       <h3>Penugasan Role</h3>
       <Button variant="outline" disabled={fields.length >= 64 || !available}

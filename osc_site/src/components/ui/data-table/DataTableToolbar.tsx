@@ -1,5 +1,8 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Input } from "@/components/ui/input";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Column, RowData, Table } from "@tanstack/react-table";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
@@ -71,7 +74,7 @@ export function DataTableToolbar<T>({
     <div className={styles.toolbar}>
       <div className={styles.search}>
         <Search size={16} aria-hidden="true" />
-        <input type="search" aria-label="Cari semua data" placeholder={searchPlaceholder} value={input}
+        <Input type="search" aria-label="Cari semua data" placeholder={searchPlaceholder} value={input}
           onChange={(event) => setInput(event.target.value)} />
       </div>
       <div className={styles.tools}>
@@ -89,16 +92,16 @@ export function DataTableToolbar<T>({
                 const change = (next: string) => column.setFilterValue(next || undefined);
                 return <label key={column.id}>
                   {label}
-                  {options ? <select value={value} onChange={(event) => change(event.target.value)}>
+                  {options ? <NativeSelect value={value} onChange={(event) => change(event.target.value)}>
                     <option value="">Semua</option>
                     {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                  </select> : <input value={value} placeholder={`Filter ${label.toLocaleLowerCase("id-ID")}`}
+                  </NativeSelect> : <Input value={value} placeholder={`Filter ${label.toLocaleLowerCase("id-ID")}`}
                     onChange={(event) => change(event.target.value)} />}
                 </label>;
               })}
-              {filterCount > 0 && <button type="button" className={styles.action} onClick={() => table.resetColumnFilters(true)}>
+              {filterCount > 0 && <Button variant="outline" type="button" className={styles.action} onClick={() => table.resetColumnFilters(true)}>
                 Hapus filter
-              </button>}
+              </Button>}
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root>}

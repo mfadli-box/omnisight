@@ -73,6 +73,7 @@ impl IngestTelemetryUseCase {
         fields.remove("company_id");
         fields.remove("area_id");
         fields.remove("server_id");
+        validate_delivery(&fields)?;
         let payload = Value::Object(fields);
         if validate_metrics {
             let metrics =
@@ -94,4 +95,65 @@ pub(crate) fn valid_agent_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+pub(super) fn valid_origin(origin: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(origin) else {
+        return false;
+    };
+    origin.len() <= 300
+        && url.scheme() == "https"
+        && url.has_host()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && origin.starts_with("https://")
+        && !origin[8..].contains(['/', '@', ' ', '\\'])
+        && !origin.chars().any(char::is_control)
+}
+
+fn validate_delivery(fields: &Map<String, Value>) -> Result<(), IngestError> {
+    if !["active_endpoint", "endpoint_role", "sample_id", "buffered"]
+        .iter()
+        .any(|k| fields.contains_key(*k))
+    {
+        return Ok(());
+    }
+    let text = |name: &str| {
+        fields
+            .get(name)
+            .and_then(Value::as_str)
+            .ok_or(IngestError::InvalidPayload)
+    };
+    let origin = text("active_endpoint")?;
+    if !valid_origin(origin)
+        || !matches!(text("endpoint_role")?, "primary" | "secondary")
+        || Uuid::parse_str(text("sample_id")?).is_err()
+        || fields.get("buffered").is_some_and(|v| !v.is_boolean())
+    {
+        return Err(IngestError::InvalidPayload);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    use super::*;
+    #[test]
+    fn restrict_endpoint_to_https_origin() {
+        let mut fields = serde_json::json!({"sample_id":Uuid::new_v4(),"active_endpoint":"https://[::1]:8443","endpoint_role":"primary"});
+        assert!(validate_delivery(fields.as_object().unwrap()).is_ok());
+        for url in [
+            "http://example.org",
+            "https://user@example.org",
+            "https://example.org/path",
+            "https://example.org?key=secret",
+            "https://example.org#x",
+        ] {
+            fields["active_endpoint"] = Value::from(url);
+            assert!(validate_delivery(fields.as_object().unwrap()).is_err());
+        }
+    }
 }

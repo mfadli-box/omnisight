@@ -8,6 +8,9 @@ Type=notify
 NotifyAccess=main
 User=osc-agent
 DynamicUser=yes
+RuntimeDirectory=osc-agent
+RuntimeDirectoryMode=0750
+Environment=AGENT_HEALTH_FILE=/run/osc-agent/health
 EnvironmentFile=/etc/omnisight/agent.env
 LoadCredential=hmac_key:/etc/omnisight/hmac_key
 Environment=AGENT_HMAC_KEY_FILE=/run/credentials/osc-agent.service/hmac_key

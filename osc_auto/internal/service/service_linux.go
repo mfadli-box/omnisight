@@ -152,7 +152,7 @@ func (adapter) Control(action string) error {
 			return err
 		}
 		return systemctl("daemon-reload")
-	case "start", "stop", "status":
+	case "start", "restart", "stop", "status":
 		return systemctl(action, "osc-agent.service")
 	default:
 		return fmt.Errorf("unknown service action")

@@ -1,4 +1,5 @@
 FROM postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
+RUN apk add --no-cache --upgrade "krb5-libs=1.22.4-r0"
 
 # Entrypoint sudah berjalan sebagai postgres dan tidak memerlukan pergantian UID.
 RUN rm -f /usr/local/bin/gosu

@@ -292,6 +292,31 @@ async fn check_agent_identity(
             &json!({"agent_id":id, "company_id":HQ}),
         )
     };
+    let plan_route = format!("{REGISTRY}/{AGENT}/endpoint-plan");
+    let plan = json!({"primary":"https://main.example","secondary":"https://dr.example:8443"});
+    request(
+        app,
+        Method::POST,
+        &plan_route,
+        hq,
+        HQ,
+        plan.clone(),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    request(
+        app,
+        Method::POST,
+        &plan_route,
+        west,
+        WEST,
+        plan,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    let author:Uuid=sqlx::query_scalar("SELECT user_id FROM log_audit_trail WHERE resource_id=$1 AND action_type='AGENT_ENDPOINT_PLANNED' AND company_id=$2")
+        .bind(AGENT).bind(WEST).fetch_one(admin).await.unwrap();
+    assert_eq!(author, ADMIN);
     let shared_nonce = nonce();
     tokio::join!(
         agent_request(
@@ -311,6 +336,30 @@ async fn check_agent_identity(
         StatusCode::UNAUTHORIZED,
     )
     .await;
+    let delivery = json!({"agent_id":AGENT, "sample_id":Uuid::new_v4(),
+        "active_endpoint":"https://dr.example:8443","endpoint_role":"secondary"});
+    for _ in 0..2 {
+        agent_request(
+            agents,
+            machine_request(AGENT, key_a, legacy, legacy, &nonce(), &delivery),
+            StatusCode::NO_CONTENT,
+        )
+        .await;
+    }
+    let old = json!({"agent_id":AGENT,"sample_id":Uuid::new_v4(),"buffered":true,
+        "collected_at":Utc::now()-Duration::minutes(2),"active_endpoint":"https://old.example","endpoint_role":"primary"});
+    agent_request(
+        agents,
+        machine_request(AGENT, key_a, legacy, legacy, &nonce(), &old),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    let counts:(i64,i64,String)=sqlx::query_as("SELECT
+        (SELECT count(*) FROM trx_agent_telemetry WHERE agent_id=$1 AND payload ? 'sample_id'),
+        (SELECT count(*) FROM log_audit_trail WHERE resource_id=$1 AND action_type='AGENT_ENDPOINT_CHANGED'),
+        (SELECT payload->>'active_endpoint' FROM trx_telemetry_latest WHERE agent_id=$1)")
+        .bind(AGENT).fetch_one(admin).await.unwrap();
+    assert_eq!(counts, (2, 1, "https://dr.example:8443".into()));
     let foreign = format!("{METRICS}?agent_id={hq_agent}");
     request(
         app,
@@ -333,9 +382,9 @@ async fn check_agent_identity(
     )
     .await;
     let listed = inventory["agents"].as_array().unwrap();
-    assert!(listed
-        .iter()
-        .any(|row| row["agent_id"] == AGENT && row["server_id"] == west_server.to_string()));
+    assert!(listed.iter().any(|row| row["agent_id"] == AGENT
+        && row["server_id"] == west_server.to_string()
+        && row["endpoint_role"] == "secondary"));
     assert!(listed
         .iter()
         .all(|row| row["agent_id"] != hq_agent && row.get("hmac_key").is_none()));

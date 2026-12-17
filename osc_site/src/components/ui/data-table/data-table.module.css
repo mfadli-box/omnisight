@@ -6,7 +6,7 @@
 .dataTable .grid tbody tr:last-child > * { border-bottom: 0; }
 .dataTable .grid tbody tr:hover { background: var(--soft); }
 .dataTable .grid .empty { padding: 30px 12px; text-align: center; color: var(--muted); }
-.sort { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; color: inherit; }
+.sort { padding: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 24px; color: inherit; }
 .sort:hover, .grid th[aria-sort] .sort { color: var(--ink); }
 .toolbar, .tools, .search { display: flex; align-items: center; gap: 8px; }
 .toolbar { flex-wrap: wrap; justify-content: space-between; }
@@ -32,7 +32,7 @@
 .footer { justify-content: space-between; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
 .pageControls { flex-wrap: wrap; column-gap: 14px; }
 .pageControls label { display: flex; align-items: center; gap: 6px; color: inherit; font-weight: 400; }
-.pageControls select { padding: 4px 6px; }
+.pageControls select { padding: 4px 30px 4px 6px; }
 .pageButtons { gap: 5px; }
 .pageButtons span { padding-inline: 3px; }
 .pageButtons button { width: 32px; min-height: 32px; padding: 0; }
@@ -43,3 +43,5 @@
 @media (max-width: 420px) {
   .toolLabel { display: none; }
 }
+
+.filters select[data-slot="native-select"] { padding-right: 32px; }

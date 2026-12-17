@@ -41,3 +41,34 @@ Role hanya memperoleh akses menjalankan prosedur pemeliharaan dan koneksi dari I
 Jalankan `go test ./...`, `go vet ./...`, serta build Linux dan Windows dari direktori ini.
 
 Untuk mengulang Test Flight dari root repositori, gunakan proyek PostgreSQL sementara yang namanya berakhiran `-check`. Siapkan perusahaan fixture `QA-AUTO` dan `QA-OTHER`, aktifkan REST dengan sertifikat yang memuat SAN IP `172.99.6.2` dan master khusus lingkungan uji, lalu terbitkan kredensial `flight-agent` untuk server di `QA-AUTO`. Masukkan satu peristiwa `log_activity` untuk perusahaan itu sebelum menyalakan scheduler. Atur `OMNISIGHT_DB_TEST_PROJECT`, `OMNISIGHT_TELEMETRY_CA_FILE`, dan `OMNISIGHT_AGENT_HMAC_FILE` sebelum menjalankan `python3 -m unittest -v osc_docs.test_flows.test_agent_telemetry`. [Uji integrasi](../osc_docs/test_flows/test_agent_telemetry.py)
+
+## Uji layanan native A2
+
+Jalankan dari root proyek pada Ubuntu uji yang memakai systemd, tanpa unit osc-agent atau direktori /etc/omnisight. Gunakan biner Linux hasil build dari cmd/omnisight-agent.
+
+```bash
+sudo python3 osc_docs/test_flows/native_agent_linux.py /lokasi/osc-agent
+```
+
+Skenario memakai HTTPS loopback dan kredensial sementara. Layanan mengirim penanda ke /run/osc-agent/health. Perintah --restart menunggu systemd menjalankan unit kembali. Uninstall normal mempertahankan biner. Uji mencopot unit dan menghapus salinan biner milik uji. Verifikasi boot sebenarnya memerlukan mesin uji yang dapat di-reboot.
+
+Lihat [uji manual Windows](../osc_docs/test_flows/windows/README.md). Instalasi Windows baru memakai LocalService. Berikan akses baca ke biner dan kunci, serta akses tulis ke direktori penanda. Jalankan --restart untuk menunggu transisi berhenti lalu berjalan melalui SCM.
+
+## A2.1 — perpindahan listener metrik
+
+Gunakan satu nama DNS stabil apabila hanya IP yang berubah. Koneksi yang sudah terbuka dapat tetap memakai IP lama sampai terputus. Untuk dua listener, siapkan sertifikat tepercaya dengan SAN masing-masing dan backend yang berbagi master telemetri, registry agen, penyimpanan sampel dan nonce. Deploy REST A2.1 lebih dahulu agar sampel yang tertunda tidak menggantikan status terbaru. Identitas agen tidak perlu diterbitkan ulang untuk pergantian listener pada backend yang sama.
+
+1. Catat rencana administrator melalui [API MS01](../osc_rest/README.md#a21--audit-perpindahan-endpoint). Tetapkan URL hanya melalui konfigurasi lokal yang dilindungi administrator.
+2. Isi URL penuh sampai path ingest pada konfigurasi layanan. Contoh berikut memakai nama ilustrasi.
+
+```ini
+BACKEND_TELEMETRY_URL=https://utama.example.org:8443/api/v1/telemetry/ingest
+BACKEND_TELEMETRY_BACKUP_URL=https://cadangan.example.org:8443/api/v1/telemetry/ingest
+```
+
+3. Di Linux, simpan pada /etc/omnisight/agent.env dan jalankan `sudo /usr/local/bin/osc-agent --restart`. Di Windows, perbarui dua entri pada nilai Environment bertipe REG_MULTI_SZ di HKLM\\SYSTEM\\CurrentControlSet\\Services\\OmniSightAgent. Pertahankan entri lain dan jalankan `.\\osc-agent.exe --restart` sebagai Administrator. Untuk Compose, gunakan `OMNISIGHT_AGENT_ENDPOINT` dan `OMNISIGHT_AGENT_BACKUP_ENDPOINT` pada berkas environment lokal. Terapkan ulang layanan menggunakan semua overlay yang sedang dipakai. Cadangan bersifat opsional.
+4. Periksa label Utama atau Cadangan beserta waktu sampel pada Telemetri. Untuk membatalkan perpindahan manual, kembalikan konfigurasi sebelumnya dan restart. Perubahan otomatis antardua URL yang sudah dikonfigurasi tidak memerlukan restart.
+
+Setiap siklus metrik mencoba utama. Gangguan jaringan atau HTTP 5xx memicu percobaan cadangan. HTTP 429 pada utama memicu retry ke utama. Agen menolak redirect, kredensial dalam URL, query dan fragmen. Kegagalan verifikasi sertifikat atau HTTP 401/403 tidak memicu perpindahan. Probe monitoring dan scheduler tetap memakai jalur semula.
+
+Buffer AES-256-GCM memakai kunci acak per proses. Saat percobaan sementara habis, antrean menyimpan hingga 32 sampel, masing-masing maksimal 128 KiB. Sampel tertua terbuang saat penuh. Setelah pengiriman langsung berhasil, agen mencoba hingga empat sampel tertunda dalam tiga detik. Sampel berusia lebih dari lima menit dalam antrean dilewati. Restart menghilangkan antrean. Sinkronkan waktu mesin. Uji tanpa mengganggu listener produksi dengan [skenario Linux](../osc_docs/test_flows/native_agent_linux.py) atau [paket Windows](../osc_docs/test_flows/windows/README.md).

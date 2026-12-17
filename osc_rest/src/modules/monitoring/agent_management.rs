@@ -129,3 +129,37 @@ async fn change(
         })?;
     changed.then_some(()).ok_or(StatusCode::NOT_FOUND)
 }
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct EndpointPlan {
+    primary: String,
+    secondary: Option<String>,
+}
+
+pub(super) async fn plan_endpoints(
+    Extension(repository): Extension<Arc<PgTelemetryRepository>>,
+    Extension(actor): Extension<AuthSession>,
+    Path(agent_id): Path<String>,
+    Json(plan): Json<EndpointPlan>,
+) -> Result<StatusCode, StatusCode> {
+    use super::ingest::valid_origin;
+    if !valid_agent_id(&agent_id)
+        || !valid_origin(&plan.primary)
+        || plan.secondary.as_ref().is_some_and(|url| {
+            !valid_origin(url)
+                || reqwest::Url::parse(url).ok() == reqwest::Url::parse(&plan.primary).ok()
+        })
+    {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let state = serde_json::to_value(plan).map_err(|_| StatusCode::BAD_REQUEST)?;
+    if !repository
+        .record_endpoint_plan(actor, &agent_id, state)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+    {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}

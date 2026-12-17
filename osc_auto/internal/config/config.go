@@ -15,6 +15,7 @@ import (
 type Config struct {
 	AgentID    string
 	BackendURL string
+	BackupURL  string
 	HMACKey    []byte
 	Interval   time.Duration
 	DiskPath   string
@@ -53,5 +54,5 @@ func Load() (Config, error) {
 	if endpoint == "" {
 		endpoint = env.GetString("AGENT_ENDPOINT")
 	}
-	return Config{AgentID: env.GetString("AGENT_ID"), BackendURL: endpoint, HMACKey: key, Interval: time.Duration(seconds) * time.Second, DiskPath: env.GetString("AGENT_DISK_PATH"), HealthFile: env.GetString("AGENT_HEALTH_FILE")}, nil
+	return Config{AgentID: env.GetString("AGENT_ID"), BackendURL: endpoint, BackupURL: env.GetString("BACKEND_TELEMETRY_BACKUP_URL"), HMACKey: key, Interval: time.Duration(seconds) * time.Second, DiskPath: env.GetString("AGENT_DISK_PATH"), HealthFile: env.GetString("AGENT_HEALTH_FILE")}, nil
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { useId, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Command } from "cmdk";
@@ -54,16 +56,16 @@ export function SearchableCombobox({
     changeOpen(false);
   }
 
-  return <div className="combobox select-search">
-    <label id={labelId} htmlFor={id}>{label}</label>
+  return <Field className="combobox select-search" data-invalid={!!errorId}>
+    <FieldLabel id={labelId} htmlFor={id}>{label}</FieldLabel>
     <Popover.Root open={open} onOpenChange={changeOpen} modal>
       <Popover.Trigger asChild>
-        <button id={id} ref={triggerRef} type="button" className="select-search-trigger"
+        <Button variant="outline" id={id} aria-invalid={!!errorId} ref={triggerRef} type="button" className="select-search-trigger"
           aria-labelledby={`${labelId} ${selectionId}`} aria-describedby={errorId} data-invalid={errorId ? "" : undefined}
           disabled={disabled}>
           <span id={selectionId}>{selected?.name ?? selectedLabel ?? placeholder}</span>
           <ChevronsUpDown size={15} aria-hidden="true" />
-        </button>
+        </Button>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content className="select-search-popover" align="start" sideOffset={5} collisionPadding={10} aria-label={label}>
@@ -89,5 +91,5 @@ export function SearchableCombobox({
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
-  </div>;
+  </Field>;
 }

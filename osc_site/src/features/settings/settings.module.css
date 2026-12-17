@@ -80,39 +80,14 @@
 .inactive { background: #fef1d9; color: #805217; }
 :global(.dark) .inactive { background: #503b20; color: #ffd289; }
 
-.primary, .secondary, .iconButton {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  gap: 7px;
-  min-height: 38px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 7px 12px;
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.primary { background: #087968; border-color: #087968; color: white; }
-.primary:hover:enabled { background: #086455; }
-.secondary:hover:enabled, .iconButton:hover:enabled { background: var(--soft); }
-.iconButton { width: 36px; min-height: 36px; padding: 0; }
-.form input:focus-visible, .primary:focus-visible, .secondary:focus-visible, .iconButton:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 .filter { width: fit-content; margin-bottom: 14px; }
-.filter select { padding: 7px 9px; }
+.filter select { padding: 7px 32px 7px 9px; }
 .skeleton { display: grid; gap: 13px; padding: 10px 0; }
 .skeleton div { min-height: 24px; border-radius: 6px; background: var(--soft); animation: pulse 1.4s ease-in-out infinite; }
 .skeleton div:first-of-type { width: 55%; }
 .loadError { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 0; }
 .loadError button { margin-left: auto; }
 
-.overlay { position: fixed; inset: 0; z-index: 40; background: #07171691; }
 .dialog {
   position: fixed;
   z-index: 41;
@@ -143,33 +118,8 @@
 .field .fieldError, .fieldError { color: #a92a39; overflow-wrap: anywhere; }
 :global(.dark) .field .fieldError, :global(.dark) .fieldError { color: #ffacb2; }
 
-.switchField { border: 1px solid var(--border); border-radius: 8px; padding: 11px 12px; }
+.switchField { width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 11px 12px; }
 .switchField small { display: block; margin-top: 4px; color: var(--muted); font-weight: 400; font-size: 12px; }
-.switchField input {
-  appearance: none;
-  cursor: pointer;
-  width: 38px;
-  height: 22px;
-  padding: 3px;
-  border: 0;
-  border-radius: 999px;
-  background: #748986;
-  flex-shrink: 0;
-}
-
-.switchField input::before {
-  content: "";
-  display: block;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: white;
-  transition: transform 150ms ease-out;
-}
-
-.switchField input:checked { background: #087968; }
-.switchField input:checked::before { transform: translateX(16px); }
-
 .warning { background: #fef1d9; color: #805217; border-radius: 7px; padding: 9px 12px; font-size: 13px; }
 .formActions { justify-content: flex-end; padding-top: 13px; border-top: 1px solid var(--border); }
 .toast {
@@ -206,5 +156,4 @@
 
 @media (prefers-reduced-motion: reduce) {
   .skeleton div, .spinner { animation: none; }
-  .switchField input::before { transition: none; }
 }

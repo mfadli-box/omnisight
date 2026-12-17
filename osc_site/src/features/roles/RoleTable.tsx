@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { useWorkspaceCompany } from "@/components/layout/workspace-company";
 import { useEffect, useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -51,9 +53,9 @@ function RoleDirectory({ company }: { company: Company }) {
       cell: ({ row }) => {
         const role = row.original;
         return <Dropdown.Root>
-          <Dropdown.Trigger asChild><button className={styles.icon} aria-label={`Tindakan untuk ${role.role_name}`}>
+          <Dropdown.Trigger asChild><Button size="icon" variant="ghost" aria-label={`Tindakan untuk ${role.role_name}`}>
             <Ellipsis size={18} aria-hidden="true" />
-          </button></Dropdown.Trigger>
+          </Button></Dropdown.Trigger>
           <Dropdown.Portal><Dropdown.Content className="header-menu" align="end" sideOffset={5}>
             <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "matrix", role })}>
               <ListChecks size={16} aria-hidden="true" /> {role.company_id && options?.can_update ? "Kelola matriks izin" : "Lihat matriks izin"}
@@ -77,22 +79,22 @@ function RoleDirectory({ company }: { company: Company }) {
 
   return <section className={styles.directory} aria-labelledby="roles-title">
     <div className={styles.heading}>
-      <div><h1 id="roles-title">Peran & izin</h1><p>{company.name}</p></div>
-      {options?.can_create && <button type="button" className={styles.primary} onClick={() => setDialog({ kind: "create" })}>
+      <div><h1 id="roles-title">Peran dan Izin</h1><p>{company.name}</p></div>
+      {options?.can_create && <Button type="button" onClick={() => setDialog({ kind: "create" })}>
         <Plus size={18} aria-hidden="true" /> Tambah Role
-      </button>}
+      </Button>}
     </div>
-    <div className={styles.tableCard} aria-busy={!result && !error}>
+    <Card className={styles.tableCard} aria-busy={!result && !error}>
       {error ? <div className={styles.loadState}><p role="alert">{error}</p>
-        <button type="button" className={styles.secondary} onClick={() => setVersion((value) => value + 1)}>Coba lagi</button></div> :
+        <Button type="button" variant="outline" onClick={() => setVersion((value) => value + 1)}>Coba lagi</Button></div> :
         result ? <DataTable columns={columns} data={result.roles} filename="role" canExport={options?.can_export === true} /> :
           <p role="status" className={styles.loadState}>Memuat daftar Role…</p>}
-    </div>
+    </Card>
     {dialog && options && (dialog.kind === "matrix" ?
       <PermissionMatrix key={dialog.role.role_id} company={company} role={dialog.role} options={options} onClose={() => setDialog(null)} onSaved={saved} /> :
       <RoleFormDialog company={company} dialog={dialog} onClose={() => setDialog(null)} onSaved={saved} />)}
     {toast && <div className={styles.toast}><Check size={18} aria-hidden="true" /><p role="status">{toast}</p>
-      <button type="button" className={styles.icon} aria-label="Tutup Notifikasi" onClick={() => setToast("")}><X size={16} /></button>
+      <Button type="button" size="icon" variant="ghost" aria-label="Tutup Notifikasi" onClick={() => setToast("")}><X size={16} /></Button>
     </div>}
   </section>;
 }

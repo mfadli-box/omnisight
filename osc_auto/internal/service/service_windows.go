@@ -73,6 +73,23 @@ func (adapter) Run(work Work) error {
 	defer stop()
 	return work(ctx, func() {})
 }
+func waitState(service *mgr.Service, target svc.State) error {
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		state, err := service.Query()
+		if err != nil {
+			return err
+		}
+		if state.State == target {
+			return nil
+		}
+		if time.Now().After(deadline) || (target == svc.Running && state.State == svc.Stopped) {
+			return fmt.Errorf("expected service state %d, got %d (exit %d)", target, state.State, state.Win32ExitCode)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
 func (adapter) Control(action string) error {
 	manager, err := mgr.Connect()
 	if err != nil {
@@ -84,7 +101,7 @@ func (adapter) Control(action string) error {
 		if err != nil {
 			return err
 		}
-		service, err := manager.CreateService(Name, executable, mgr.Config{DisplayName: "OmniSight Agent", StartType: mgr.StartAutomatic, Description: "OmniSight telemetry agent"})
+		service, err := manager.CreateService(Name, executable, mgr.Config{ServiceStartName: `NT AUTHORITY\LocalService`, DisplayName: "OmniSight Agent", StartType: mgr.StartAutomatic, Description: "OmniSight telemetry agent"})
 		if err != nil {
 			return err
 		}
@@ -96,11 +113,25 @@ func (adapter) Control(action string) error {
 	}
 	defer service.Close()
 	switch action {
+	case "stop", "restart":
+		state, err := service.Query()
+		if err != nil {
+			return err
+		}
+		if state.State != svc.Stopped && state.State != svc.StopPending {
+			if _, err := service.Control(svc.Stop); err != nil {
+				return err
+			}
+		}
+		if err := waitState(service, svc.Stopped); err != nil || action == "stop" {
+			return err
+		}
+		fallthrough
 	case "start":
-		return service.Start()
-	case "stop":
-		_, err = service.Control(svc.Stop)
-		return err
+		if err := service.Start(); err != nil {
+			return err
+		}
+		return waitState(service, svc.Running)
 	case "status":
 		state, err := service.Query()
 		if err == nil {

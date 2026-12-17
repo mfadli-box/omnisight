@@ -6,7 +6,7 @@ export type UserStatus = z.infer<typeof userStatusSchema>;
 
 export const statusLabels: Record<UserStatus, string> = {
   ACTIVE: "Aktif",
-  INACTIVE: "Nonaktif",
+  INACTIVE: "Non-Aktif",
   SUSPENDED: "Ditangguhkan",
 };
 

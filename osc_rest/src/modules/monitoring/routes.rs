@@ -110,6 +110,10 @@ pub fn telemetry_metrics_router(
                 guard(post(agent_management::register), Action::Create),
             )
             .route(
+                "/api/v1/telemetry/agents/{agent_id}/endpoint-plan",
+                guard(post(agent_management::plan_endpoints), Action::Update),
+            )
+            .route(
                 "/api/v1/telemetry/agents/{agent_id}/rotate",
                 guard(post(agent_management::rotate), Action::Update),
             )

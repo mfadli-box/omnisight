@@ -1,9 +1,13 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { useEffect, useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { Activity, Clock3, Gauge, RefreshCw, Server } from "lucide-react";
 import { SearchableCombobox } from "@/components/ui/searchable-combobox";
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { apiClient, ApiError } from "@/lib/api-client";
@@ -78,14 +82,15 @@ function CompanyTelemetry({ companyId }: { companyId: string }) {
           <span className={`telemetry-dot ${interval ? "telemetry-pulse" : ""}`} aria-hidden />
           {interval ? "Otomatis" : "Dijeda"}
         </Badge>
-        <label>Pembaruan Otomatis
-          <select value={interval} onChange={(event) => setIntervalSeconds(Number(event.target.value))}>
+        <Field>
+          <FieldLabel htmlFor="telemetry-refresh">Pembaruan Otomatis</FieldLabel>
+          <NativeSelect id="telemetry-refresh" value={interval} onChange={(event) => setIntervalSeconds(Number(event.target.value))}>
             {intervals.map((seconds) => <option key={seconds} value={seconds}>{seconds ? `${seconds} dtk` : "OFF"}</option>)}
-          </select>
-        </label>
-        <button type="button" className="table-action" onClick={() => setRefresh((value) => value + 1)}>
+          </NativeSelect>
+        </Field>
+        <Button type="button" variant="outline" onClick={() => setRefresh((value) => value + 1)}>
           <RefreshCw size={16} aria-hidden /> Muat Ulang
-        </button>
+        </Button>
       </div>
     </div>
     {error && <div className="error" role="alert">{error}</div>}
@@ -93,7 +98,21 @@ function CompanyTelemetry({ companyId }: { companyId: string }) {
       <Server size={24} aria-hidden />
       <p>{result ? "Belum ada agen yang terdaftar di perusahaan ini." : "Memuat daftar agen…"}</p>
     </Card>}
+    {selected?.status === "OFFLINE" && !error && <Alert variant="warning">
+      {selected.credential_active === false
+        ? "Kredensial agen tidak aktif. Hubungi administrator perusahaan."
+        : selected.last_seen_at
+          ? "Agen offline. Periksa layanan agen, koneksi HTTPS, dan waktu pengiriman terakhir."
+          : "Belum ada sampel. Periksa konfigurasi agen dan koneksi HTTPS."}
+    </Alert>}
     {selected && <>
+      {!error && selected.active_endpoint && <Alert variant={selected.endpoint_role === "secondary" ? "warning" : "default"}>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span>{selected.status === "ONLINE" ? "Endpoint aktif" : "Endpoint terakhir"}</span>
+          <Badge className="telemetry-neutral">{selected.endpoint_role === "secondary" ? "Cadangan" : "Utama"}</Badge>
+          <code className="break-all">{selected.active_endpoint}</code>
+        </div>
+      </Alert>}
       <div className="telemetry-kpis">
         <Card className="telemetry-kpi">
           <div><Activity size={17} aria-hidden /><h2>Status Agen</h2></div>

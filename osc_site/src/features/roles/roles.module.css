@@ -10,18 +10,6 @@
 }
 .localBadge { color: var(--ink); background: var(--soft); }
 .globalBadge { color: var(--muted); background: var(--bg); border: 1px solid var(--border); }
-.primary, .secondary, .danger, .icon {
-  display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--border);
-  border-radius: 7px; padding: 9px 11px; background: var(--surface); color: var(--ink);
-}
-.primary { background: #087c69; color: #fff; border-color: #087c69; font-weight: 650; }
-.primary:hover:not(:disabled) { background: #066452; }
-.secondary:hover:not(:disabled), .icon:hover:not(:disabled) { background: var(--soft); }
-.danger { color: #fff; background: #a03737; border-color: #a03737; }
-.danger:hover:not(:disabled) { background: #822a2a; }
-.icon { padding: 7px; }
-.primary:disabled, .secondary:disabled, .danger:disabled, .icon:disabled { opacity: .56; cursor: not-allowed; }
-.overlay { position: fixed; inset: 0; background: #07191788; z-index: 40; }
 .dialog {
   position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 41;
   width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto;
@@ -56,8 +44,6 @@
 .subCode { display: inline-block; width: 62px; margin-right: 8px; color: var(--muted); }
 .matrix .moduleEmpty { text-align: left; color: var(--muted); padding-left: 28px; }
 .columnHeading { display: grid; justify-items: center; gap: 5px; }
-.checkbox { width: 17px; height: 17px; accent-color: #087c69; vertical-align: middle; cursor: pointer; }
-.checkbox:disabled { cursor: default; }
 .dirty { margin-right: auto; color: var(--muted); font-size: 12px; }
 .toast {
   position: fixed; z-index: 45; inset: auto 18px 18px auto; max-width: calc(100vw - 36px);

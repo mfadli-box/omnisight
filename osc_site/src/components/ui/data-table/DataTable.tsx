@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useCallback, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowDownUp, ArrowUp } from "lucide-react";
 import {
@@ -97,9 +98,9 @@ export function DataTable<T, TValue = unknown>({
               return <th key={header.id} colSpan={header.colSpan} scope={header.colSpan > 1 ? "colgroup" : "col"}
                 aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : undefined}>
                 {!header.isPlaceholder && (header.column.getCanSort()
-                  ? <button type="button" className={styles.sort} onClick={header.column.getToggleSortingHandler()}>
+                  ? <Button type="button" variant="ghost" className={styles.sort} onClick={header.column.getToggleSortingHandler()}>
                       {title}<SortIcon size={13} aria-hidden="true" />
-                    </button>
+                    </Button>
                   : title)}
               </th>;
             })}

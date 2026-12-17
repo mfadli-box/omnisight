@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { useWorkspaceCompany } from "@/components/layout/workspace-company";
 import { useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -24,7 +26,7 @@ function CompanyDirectory({ company }: { company: Company }) {
 
   const columns = useMemo<ColumnDef<CompanyRecord>[]>(() => [
     { accessorKey: "company_code", header: "Kode", cell: ({ row }) => <span className={styles.code}>{row.original.company_code}</span> },
-    { accessorKey: "company_name", header: "Nama perusahaan" },
+    { accessorKey: "company_name", header: "Nama Perusahaan" },
     { accessorKey: "hris_link", header: "URL HRIS", cell: ({ row }) =>
       row.original.hris_link ? <span className={styles.url}>{row.original.hris_link}</span> : <span className={styles.muted}>—</span> },
     { id: "status", accessorFn: (row) => row.is_active ? "Aktif" : "Inaktif", header: "Status",
@@ -33,8 +35,8 @@ function CompanyDirectory({ company }: { company: Company }) {
       cell: ({ row }) => <time dateTime={row.original.created_at}>{dates.format(new Date(row.original.created_at))}</time> },
     ...(canUpdate ? [{
       id: "actions", header: "Aksi", enableHiding: false,
-      cell: ({ row }) => <button type="button" className={styles.iconButton} aria-label={`Edit ${row.original.company_code}`}
-        title={`Edit ${row.original.company_code}`} onClick={() => setDialog({ record: row.original })}><Pencil size={16} /></button>,
+      cell: ({ row }) => <Button type="button" size="icon" variant="outline" aria-label={`Edit ${row.original.company_code}`}
+        title={`Edit ${row.original.company_code}`} onClick={() => setDialog({ record: row.original })}><Pencil size={16} /></Button>,
     } satisfies ColumnDef<CompanyRecord>] : []),
   ], [canUpdate]);
 
@@ -60,15 +62,15 @@ function CompanyDirectory({ company }: { company: Company }) {
   return <section className={styles.directory} aria-labelledby="companies-title">
     <header className={styles.heading}>
       <div><h1 id="companies-title">Manajemen Perusahaan</h1><p>Kelola identitas perusahaan dan endpoint HRIS.</p></div>
-      {options.data?.can_create_company && <button type="button" className={styles.primary} onClick={() => setDialog({ record: null })}>
+      {options.data?.can_create_company && <Button type="button" onClick={() => setDialog({ record: null })}>
         <Plus size={18} aria-hidden="true" /> Tambah perusahaan
-      </button>}
+      </Button>}
     </header>
-    <div className={styles.tableCard} aria-busy={loading && !failed}>
+    <Card className={styles.tableCard} aria-busy={loading && !failed}>
       {failed ? <SettingsError message={settingsError(records.error ?? options.error, "company")} retry={() => { records.refresh(); options.refresh(); }} /> :
         records.data && options.data ? <DataTable columns={columns} data={records.data}
           filename="perusahaan" canExport={options.data.can_export} emptyMessage="Tidak ada perusahaan yang cocok." /> : <SettingsSkeleton />}
-    </div>
+    </Card>
     {dialog && <CompanyFormDialog record={dialog.record} company={company} close={() => setDialog(null)} saved={saved}
       notifyError={(message) => notices.setNotice({ message, error: true })} />}
     {notices.notice && <SettingsToast notice={notices.notice} dismiss={notices.dismiss} />}

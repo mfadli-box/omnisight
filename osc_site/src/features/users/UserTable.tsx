@@ -130,7 +130,7 @@ function Directory({ company }: { company: Company }) {
             <KeyRound size={16} aria-hidden="true" /> Reset Kata Sandi Lokal
           </Dropdown.Item>
           <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "status", user: row.original })}>
-            <Power size={16} aria-hidden="true" /> {row.original.status === "ACTIVE" ? "Nonaktifkan" : "Aktifkan"}
+            <Power size={16} aria-hidden="true" /> {row.original.status === "ACTIVE" ? "Non-Aktifkan" : "Aktifkan"}
           </Dropdown.Item>
         </Dropdown.Content></Dropdown.Portal>
       </Dropdown.Root>,

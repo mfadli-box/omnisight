@@ -13,6 +13,7 @@ services:
     environment:
       AGENT_ID: ${OMNISIGHT_AGENT_ID:?Tentukan OMNISIGHT_AGENT_ID}
       BACKEND_TELEMETRY_URL: ${OMNISIGHT_AGENT_ENDPOINT:?Tentukan URL HTTPS telemetri}
+      BACKEND_TELEMETRY_BACKUP_URL: ${OMNISIGHT_AGENT_BACKUP_ENDPOINT:-}
       AGENT_HMAC_KEY_FILE: /run/secrets/hmac_key
       AGENT_HEALTH_FILE: /tmp/agent-health
       SSL_CERT_FILE: /run/secrets/telemetry_ca

@@ -1,9 +1,12 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { TextField } from "@/components/ui/input";
 import { useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import * as Dialog from "@radix-ui/react-dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { LoaderCircle, X } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { roleError, roleFormSchema, type Role, type RoleFormValues } from "@/features/roles/schema";
@@ -18,20 +21,17 @@ export function RoleDialog({ title, description, busy, wide, onClose, children }
   onClose: () => void;
   children: ReactNode;
 }) {
-  return <Dialog.Root open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-    <Dialog.Portal>
-      <Dialog.Overlay className={styles.overlay} />
-      <Dialog.Content className={wide ? `${styles.dialog} ${styles.wide}` : styles.dialog}>
+  return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+      <DialogContent className={wide ? `${styles.dialog} ${styles.wide}` : styles.dialog}>
         <div className={styles.dialogHeading}>
-          <div><Dialog.Title>{title}</Dialog.Title><Dialog.Description>{description}</Dialog.Description></div>
-          <Dialog.Close asChild><button type="button" className={styles.icon} aria-label="Tutup Dialog" disabled={busy}>
+          <div><DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription></div>
+          <DialogClose asChild><Button type="button" size="icon" variant="ghost" aria-label="Tutup Dialog" disabled={busy}>
             <X size={20} aria-hidden="true" />
-          </button></Dialog.Close>
+          </Button></DialogClose>
         </div>
         {children}
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+      </DialogContent>
+  </Dialog>;
 }
 
 type Props = {
@@ -94,33 +94,24 @@ export function RoleFormDialog({ dialog, company, onClose, onSaved }: Props) {
     <form noValidate onSubmit={deleting ? (event) => { event.preventDefault(); void remove(); } : save}>
       {deleting ? <p className={styles.message}>Role ini beserta matriks izinnya akan dihapus dari perusahaan aktif.</p> :
         <fieldset disabled={isSubmitting} className={styles.form}>
-          <label className={styles.field}>Nama Role
-            <input autoFocus aria-invalid={!!errors.role_name} {...form.register("role_name")} />
-            {errors.role_name && <span className={styles.fieldError}>{errors.role_name.message}</span>}
-          </label>
-          <label className={styles.field}>Kode Role
-            <input autoComplete="off" aria-invalid={!!errors.role_code} {...form.register("role_code")} />
-            {errors.role_code && <span className={styles.fieldError}>{errors.role_code.message}</span>}
-          </label>
-          <label className={styles.field}>Deskripsi
-            <input aria-invalid={!!errors.description} {...form.register("description")} />
-            {errors.description && <span className={styles.fieldError}>{errors.description.message}</span>}
-          </label>
+          <TextField label="Nama Role" autoFocus {...form.register("role_name")} error={errors.role_name?.message} />
+          <TextField label="Kode Role" autoComplete="off" {...form.register("role_code")} error={errors.role_code?.message} />
+          <TextField label="Deskripsi" {...form.register("description")} error={errors.description?.message} />
           <div className={styles.field}><span>Cakupan</span><BadgeScope local={!!existing?.company_id || !existing} company={company} /></div>
         </fieldset>}
       {error && <p className={styles.formError} role="alert">{error}</p>}
       <div className={styles.formActions}>
-        <button type="button" className={styles.secondary} disabled={busy} onClick={onClose}>Batal</button>
-        <button className={deleting ? styles.danger : styles.primary} type="submit"
+        <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Batal</Button>
+        <Button variant={deleting ? "destructive" : "default"} type="submit"
           disabled={busy || (!deleting && !!existing && !isDirty)}>
           {busy && <LoaderCircle size={16} className="spin" aria-hidden="true" />}
           {busy ? "Memproses…" : deleting ? "Konfirmasi Hapus" : existing ? "Simpan Perubahan" : "Tambah Role"}
-        </button>
+        </Button>
       </div>
     </form>
   </RoleDialog>;
 }
 
 export function BadgeScope({ local, company }: { local: boolean; company: Company }) {
-  return <span className={local ? styles.localBadge : styles.globalBadge}>{local ? company.name : "Global"}</span>;
+  return <Badge className={local ? styles.localBadge : styles.globalBadge}>{local ? company.name : "Global"}</Badge>;
 }

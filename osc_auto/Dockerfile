@@ -7,7 +7,7 @@ COPY internal ./internal
 COPY packaging ./packaging
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /omnisight-agent ./cmd/omnisight-agent
 
-FROM alpine:3.25 AS certificates
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS certificates
 RUN apk add --no-cache ca-certificates
 
 FROM scratch

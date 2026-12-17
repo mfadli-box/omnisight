@@ -1,4 +1,7 @@
 "use client";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
 import { useWorkspaceCompany } from "@/components/layout/workspace-company";
 import { useEffect, useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -69,11 +72,11 @@ function Directory({ company }: { company: Company }) {
     { accessorKey: "created_at", header: "Tanggal / waktu", cell: ({ row }) => new Date(row.original.created_at).toLocaleString("id-ID") },
     { accessorKey: "user_id", header: "Pengguna", cell: ({ row }) => row.original.user_id ?? "Sistem" },
     { accessorKey: "resource_id", header: "Resource ID" },
-    { accessorKey: "action_type", header: "Aksi", cell: ({ row }) => <span className={`rounded-full px-2 py-1 text-xs ${({ CREATE:"bg-green-100 text-green-800", UPDATE:"bg-blue-100 text-blue-800", DELETE:"bg-red-100 text-red-800", LOGIN:"bg-purple-100 text-purple-800", EXECUTE:"bg-amber-100 text-amber-800" } as Record<string,string>)[row.original.action_type] ?? ""}`}>{row.original.action_type}</span> },
+    { accessorKey: "action_type", header: "Aksi", cell: ({ row }) => <Badge className="bg-[var(--soft)]">{row.original.action_type}</Badge> },
     { accessorKey: "module_code", header: "Modul" }, { accessorKey: "ip_address", header: "Alamat IP" }, { accessorKey: "duration_ms", header: "Durasi (ms)" },
-    { id: "detail", header: "Detail", enableSorting: false, enableColumnFilter: false, cell: ({ row }) => <button className="rounded border px-2" onClick={() => { setDetail(null); setDetailError(false); setSelected(row.original.log_id); }}>View Diff</button> },
+    { id: "detail", header: "Detail", enableSorting: false, enableColumnFilter: false, cell: ({ row }) => <Button variant="outline" onClick={() => { setDetail(null); setDetailError(false); setSelected(row.original.log_id); }}>Lihat perubahan</Button> },
   ], []);
-  return <section className={styles.directory}><header className={styles.heading}><div><h1>Audit Trail</h1><p className={styles.scope}>{company.name} · Hari ini (UTC) {today ?? "—"} · Diperbarui {updated?.toLocaleString("id-ID") ?? "—"}</p></div></header><div className={styles.tableCard}><AuditFilterBar value={filters} onChange={setFilters} /><DataTable columns={columns} data={visible} filename="audit-trail" loading={loading} emptyMessage="Tidak ada riwayat audit." /></div><VisualDiffModal open={!!selected} detail={detail} error={detailError} close={() => setSelected(null)} />{notices.notice && <SettingsToast notice={notices.notice} dismiss={notices.dismiss} />}</section>;
+  return <section className={styles.directory}><header className={styles.heading}><div><h1>Audit Trail</h1><p className={styles.scope}>{company.name} · Hari ini (UTC) {today ?? "—"} · Diperbarui {updated?.toLocaleString("id-ID") ?? "—"}</p></div></header><Card className={styles.tableCard}><AuditFilterBar value={filters} onChange={setFilters} /><DataTable columns={columns} data={visible} filename="audit-trail" loading={loading} emptyMessage="Tidak ada riwayat audit." /></Card><VisualDiffModal open={!!selected} detail={detail} error={detailError} close={() => setSelected(null)} />{notices.notice && <SettingsToast notice={notices.notice} dismiss={notices.dismiss} />}</section>;
 }
 export function AuditLogTable() {
   const company = useWorkspaceCompany();

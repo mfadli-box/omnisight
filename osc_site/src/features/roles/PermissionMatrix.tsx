@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { Checkbox as StudioCheckbox } from "@/components/ui/checkbox";
 import { useEffect, useState } from "react";
 import { ChevronRight, LoaderCircle, Save } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
@@ -33,10 +35,8 @@ function Checkbox({ label, checked, partial = false, disabled, onChange }: {
   disabled: boolean;
   onChange: (checked: boolean) => void;
 }) {
-  return <input className={styles.checkbox} type="checkbox" aria-label={label} checked={checked}
-    aria-checked={partial ? "mixed" : checked} disabled={disabled}
-    ref={(node) => { if (node) node.indeterminate = partial; }}
-    onChange={(event) => onChange(event.target.checked)} />;
+  return <StudioCheckbox aria-label={label} checked={partial ? "indeterminate" : checked}
+    disabled={disabled} onCheckedChange={(next) => onChange(next === true)} />;
 }
 
 type Props = {
@@ -131,7 +131,7 @@ function MatrixEditor({ company, role, options, onClose, onSaved, rows }: Props 
           const expanded = open.has(module.code);
           return <tbody key={module.code}>
             <tr className={styles.group}><th scope="rowgroup" colSpan={7}>
-              <button type="button" className={styles.groupButton} aria-expanded={expanded}
+              <Button type="button" variant="ghost" className={styles.groupButton} aria-expanded={expanded}
                 aria-controls={module.submodules.length ? module.submodules.map(({ id }) => `permission-row-${id}`).join(" ") : `module-detail-${module.code}`}
                 onClick={() => setOpen((previous) => {
                   const updated = new Set(previous);
@@ -142,7 +142,7 @@ function MatrixEditor({ company, role, options, onClose, onSaved, rows }: Props 
                 <ChevronRight size={17} className={expanded ? styles.expanded : undefined} aria-hidden="true" />
                 <span className={styles.moduleCode}>{module.code}</span> {module.name}
                 <span className={styles.groupCount}>{module.submodules.length} submodul</span>
-              </button>
+              </Button>
             </th></tr>
             <tr id={`module-detail-${module.code}`} hidden={!expanded || module.submodules.length > 0}>
               <td colSpan={7} className={styles.moduleEmpty}>Belum ada Sub-Modul.</td>
@@ -174,16 +174,16 @@ function MatrixEditor({ company, role, options, onClose, onSaved, rows }: Props 
     <div className={styles.formActions}>
       <span role="status" className={styles.dirty}>{dirty ? "Perubahan belum disimpan" : ""}</span>
       {confirmation ? <>
-        <button type="button" className={styles.secondary} disabled={busy} onClick={() => setConfirmation(null)}>Kembali</button>
-        <button type="button" className={confirmation === "save" ? styles.primary : styles.danger} disabled={busy}
+        <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirmation(null)}>Kembali</Button>
+        <Button type="button" variant={confirmation === "save" ? "default" : "destructive"} disabled={busy}
           onClick={confirmation === "save" ? save : onClose}>
           {busy && <LoaderCircle size={16} className="spin" aria-hidden="true" />}
           {busy ? "Menyimpan…" : confirmation === "save" ? "Konfirmasi Simpan" : "Buang Perubahan"}
-        </button>
+        </Button>
       </> : <>
-        <button type="button" className={styles.secondary} onClick={close}>Tutup</button>
-        {!readonly && <button type="button" className={styles.primary} disabled={!dirty || draft.size > maxRows}
-          onClick={() => setConfirmation("save")}><Save size={16} aria-hidden="true" /> Simpan Matriks Izin</button>}
+        <Button type="button" variant="outline" onClick={close}>Tutup</Button>
+        {!readonly && <Button type="button" disabled={!dirty || draft.size > maxRows}
+          onClick={() => setConfirmation("save")}><Save size={16} aria-hidden="true" /> Simpan Matriks Izin</Button>}
       </>}
     </div>
   </RoleDialog>;
@@ -207,7 +207,7 @@ export function PermissionMatrix(props: Props) {
   const error = loaded?.attempt === retry && "error" in loaded ? loaded.error : undefined;
   return <RoleDialog title="Matriks Izin" description={role.role_name} busy={false} onClose={onClose} wide>
     {error ? <><p className={styles.formError} role="alert">{error}</p>
-      <button type="button" className={styles.secondary} onClick={() => setRetry((value) => value + 1)}>Coba Lagi</button></> :
+      <Button type="button" variant="outline" onClick={() => setRetry((value) => value + 1)}>Coba Lagi</Button></> :
       <p className={styles.message} role="status">Memuat Izin Role…</p>}
   </RoleDialog>;
 }

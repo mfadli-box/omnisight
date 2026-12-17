@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { z } from "zod";
 import type { Company } from "@/types/company";
@@ -67,7 +67,8 @@ export function CompanyFormDialog({ company, record, close, saved, notifyError }
         <TextField id="company-hris" label="URL HRIS (opsional)" type="url" placeholder="https://hris.example.com/auth"
           hint="Gunakan domain HTTPS yang terdaftar pada server."
           maxLength={2048} error={errors.hris_link?.message} {...register("hris_link")} />
-        <ActiveField {...register("is_active")} />
+        <Controller name="is_active" control={control} render={({ field }) =>
+          <ActiveField ref={field.ref} checked={field.value} onCheckedChange={field.onChange} onBlur={field.onBlur} />} />
       </fieldset>
       {endsSession && <p className={styles.warning}>Menonaktifkan perusahaan ini akan mengakhiri sesi yang sedang digunakan.</p>}
       {error && <p className={styles.fieldError} role="alert">{error}</p>}

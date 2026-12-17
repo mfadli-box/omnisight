@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"runtime"
 	"time"
 
 	"go.uber.org/zap"
@@ -18,10 +19,26 @@ import (
 	"omnisight/osc_auto/internal/transport"
 )
 
+func checkHealth(path string, now time.Time) error {
+	sample, err := os.Stat(path)
+	if err != nil || !sample.Mode().IsRegular() {
+		return errors.New("telemetry success marker unavailable")
+	}
+	age := now.Sub(sample.ModTime())
+	if age < 0 || age > 150*time.Second {
+		return fmt.Errorf("last successful telemetry delivery outside health window (age %s)", age.Round(time.Second))
+	}
+	return nil
+}
+
 func Main() {
 	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
-		sample, err := os.Stat(os.Getenv("AGENT_HEALTH_FILE"))
-		if err != nil || time.Since(sample.ModTime()) > 150*time.Second {
+		path := os.Getenv("AGENT_HEALTH_FILE")
+		if path == "" && runtime.GOOS == "linux" {
+			path = "/run/osc-agent/health"
+		}
+		if err := checkHealth(path, time.Now()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 		return
@@ -29,11 +46,11 @@ func Main() {
 	adapter := service.New()
 	if len(os.Args) > 1 {
 		if len(os.Args) != 2 {
-			fmt.Fprintln(os.Stderr, "usage: agent [--install|--uninstall|--start|--stop|--status]")
+			fmt.Fprintln(os.Stderr, "usage: agent [--install|--uninstall|--start|--restart|--stop|--status]")
 			os.Exit(2)
 		}
 		action := os.Args[1]
-		if action != "--install" && action != "--uninstall" && action != "--start" && action != "--stop" && action != "--status" {
+		if action != "--install" && action != "--uninstall" && action != "--start" && action != "--restart" && action != "--stop" && action != "--status" {
 			fmt.Fprintln(os.Stderr, "unknown service action")
 			os.Exit(2)
 		}
@@ -66,7 +83,7 @@ func run(ctx context.Context, ready func()) error {
 			cfg.HMACKey[i] = 0
 		}
 	}()
-	client, err := transport.New(cfg.BackendURL, cfg.AgentID, cfg.HMACKey)
+	client, err := transport.NewWithBackup(cfg.BackendURL, cfg.BackupURL, cfg.AgentID, cfg.HMACKey)
 	if err != nil {
 		return err
 	}
