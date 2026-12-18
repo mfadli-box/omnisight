@@ -6,4 +6,5 @@ pub mod nginx;
 pub mod platform;
 pub mod settings;
 
+pub(crate) mod blacklist;
 pub mod siem;

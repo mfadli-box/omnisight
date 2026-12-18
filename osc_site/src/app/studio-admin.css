@@ -197,7 +197,8 @@ input, select { border-color: var(--border); }
 
 .shell .content { max-width: none; padding: 24px; }
 .studio-dashboard { container-type: inline-size; display: grid; gap: 18px; }
-.studio-dashboard-heading h1 { margin: 0; font-weight: 600; font-size: 24px; }
+.studio-section-heading.studio-dashboard-heading h1 { margin: 0; font-weight: 600; font-size: 24px; line-height: 1.3; overflow-wrap: anywhere; }
+.studio-dashboard-heading > div { min-width: 0; }
 .studio-metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .studio-metric-card { display: grid; gap: 8px; padding: 16px; box-shadow: 0 1px 2px #0001; background: linear-gradient(var(--surface), var(--soft)); }
 .dark .studio-metric-card { background: var(--surface); }

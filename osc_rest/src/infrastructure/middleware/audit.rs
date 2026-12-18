@@ -207,6 +207,7 @@ fn classify(method: &Method, route: &str) -> Option<(&'static str, &'static str)
         return None;
     }
     let action = match *method {
+        Method::GET if route == "/api/v1/siem/blacklist-archives/{id}/download" => "EXECUTE",
         Method::POST if matches!(route, "/api/v1/auth/login" | "/api/v1/auth/mfa/verify") => {
             "LOGIN"
         }
@@ -234,6 +235,7 @@ fn classify(method: &Method, route: &str) -> Option<(&'static str, &'static str)
         "roles" => "SM02",
         "tickets" => "TC01",
         "reports" => "RP01",
+        "siem" => "SC01",
         "gateway" if route.starts_with("/api/v1/gateway/mcp/") => "GW01",
         "gateway" if route.starts_with("/api/v1/gateway/nginx/") => "NM01",
         "cmdb" if route.starts_with("/api/v1/cmdb/stores") => "AM05",

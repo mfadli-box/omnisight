@@ -43,7 +43,7 @@ Skrip inisialisasi membuat bucket `dms` dan `reports`, lalu menyiapkan akun IAM 
 - `POST /api/v1/auth/login` menerima `username`, `password`, dan `company_id`. Saat mengirim ID melalui body dan `X-Company-ID`, gunakan nilai yang sama.
 - `POST /api/v1/auth/mfa/verify` menerima `challenge_token` dan `code`. `POST /api/v1/auth/refresh` menerima `refresh_token`. Kedua route memakai `X-Company-ID`. Logout memerlukan token akses dan header tenant.
 - Tanpa HRIS, login memverifikasi hash lokal Argon2id. Pada perusahaan dengan HRIS, akun pegawai memakai HRIS, sedangkan akun nonpegawai memakai hash lokal. Setelah login HRIS lengkap berhasil, API menyimpan hash recovery untuk pasangan pengguna dan perusahaan itu.
-- Tetapkan `OMNISIGHT_HRIS_ALLOWED_HOSTS` dengan daftar hostname yang dipisahkan koma. Endpoint ASMX memakai formulir POST HTTPS. Penolakan eksplisit menolak login. Jika HRIS tidak tersedia atau respons di luar kontrak, API memeriksa kata sandi yang dikirim terhadap hash recovery dan mengembalikan `fallback_notice: true` pada challenge atau sesi yang berhasil.
+- Gunakan `NAX_HRIS_ALLOWED_HOSTS` atau variabel lama `OMNISIGHT_HRIS_ALLOWED_HOSTS`. Pisahkan entri dengan koma. Hostname polos memberi izin HTTPS port 443. URL HTTP lokal lengkap memberi izin POST pada alamat persis. Awalan `GET ` pada URL HTTP ASMX lokal memilih GET khusus endpoint itu. Penolakan eksplisit menolak login. Jika HRIS tidak tersedia atau respons di luar kontrak, API memeriksa kata sandi yang dikirim terhadap hash recovery dan mengembalikan `fallback_notice: true` pada challenge atau sesi yang berhasil.
 - REST mengikat token ke perusahaan dan sesi aktif. Akses menu mengikuti matriks izin, sedangkan akses area mengikuti cakupan modul dan penugasan pengguna.
 - `GET /api/v1/protected/workspace` mengembalikan keanggotaan perusahaan aktif dan kode submodul yang dapat dilihat di perusahaan dalam sesi. Frontend memakai respons ini untuk pemilih perusahaan dan navigasi.
 
@@ -141,3 +141,17 @@ Setelah ada tujuan yang disetujui, siapkan `OMNISIGHT_ALERT_APPROVED_WEBHOOKS` d
 ```
 
 Gunakan nama domain HTTPS port 443 tanpa kredensial, parameter kueri, fragmen atau token di URL. Tujuan harus lolos pemeriksaan alamat publik oleh konektor. Sertakan overlay di samping berkas Compose REST, platform dan telemetri. Validasi dengan `docker compose config -q` sebelum menerapkan perubahan. Penambahan kanal melalui halaman Peringatan dan Insiden langsung mengaktifkannya. Pastikan penerima menyetujui pengujian sebelum mengirim notifikasi.
+
+## HRIS jaringan lokal
+
+Contoh sintetis untuk beberapa perusahaan dalam satu instalasi Compose.
+
+```dotenv
+NAX_HRIS_ALLOWED_HOSTS="hris.example.org,GET http://hris-a.local/Login.asmx/CheckLogin,GET http://hris-b.local/Login.asmx/CheckLogin,http://hris-c.local:8080/Login.asmx/CheckLogin"
+```
+
+Simpan konfigurasi di berkas lingkungan privat instalasi. Terapkan ulang layanan REST setelah perubahan. Pada formulir perusahaan masukkan hanya URL tanpa awalan metode, parameter, nama pengguna atau kata sandi. Pertahankan kapitalisasi jalur. Dua contoh pertama setelah hostname HTTPS memakai GET dan endpoint terakhir memakai POST. Setiap URL HTTP memerlukan persetujuan terpisah, termasuk jika port atau jalurnya berbeda. Jangan menambahkan URL yang sama dengan metode berbeda.
+
+Resolver menolak hasil campuran dan tujuan HTTP di luar 10.0.0.0/8, 172.16.0.0/12 atau 192.168.0.0/16. Klien menolak redirect dan tidak memakai proxy lingkungan. Login ASMX menggunakan parameter uLogin dan uPaswd yang dikodekan saat permintaan dikirim. Alamat berparameter tidak boleh disimpan di konfigurasi, basis data, dokumentasi atau log. HTTP tidak mengenkripsi trafik. Pada server HRIS dan perantara nonaktifkan pencatatan parameter GET, batasi jaringan dan rencanakan HTTPS.
+
+Uji simulator lokal tersedia melalui `cargo test --test hris_local -- --ignored` dengan `NAX_TEST_HRIS_BIND` diisi alamat IPv4 privat milik mesin penguji.

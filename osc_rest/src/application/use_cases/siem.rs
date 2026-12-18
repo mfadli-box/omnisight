@@ -30,13 +30,17 @@ pub struct SiemService {
     enforcement_enabled: bool,
     protected_ips: HashSet<IpAddr>,
     changed: Notify,
+    pub(crate) storage: Option<aws_sdk_s3::Client>,
+    pub(crate) rotated: Notify,
 }
 
 pub struct SiemWorker {
+    pub archive_companies: Vec<Uuid>,
     sources: Vec<LogSource>,
     jail: Option<Jail>,
 }
 
+#[derive(Debug)]
 pub(crate) enum SiemError {
     Invalid,
     NotFound,
@@ -54,6 +58,14 @@ impl SiemService {
     pub fn new(
         repository: SiemRepository,
         config: Option<SiemConfig>,
+    ) -> io::Result<(Arc<Self>, SiemWorker)> {
+        Self::with_storage(repository, config, None)
+    }
+
+    pub fn with_storage(
+        repository: SiemRepository,
+        config: Option<SiemConfig>,
+        storage: Option<aws_sdk_s3::Client>,
     ) -> io::Result<(Arc<Self>, SiemWorker)> {
         let (company, sources, jail, protected_ips) = if let Some(config) = config {
             let mut paths = HashSet::new();
@@ -85,8 +97,17 @@ impl SiemService {
             enforcement_enabled: jail.is_some(),
             protected_ips,
             changed: Notify::new(),
+            storage,
+            rotated: Notify::new(),
         });
-        Ok((service, SiemWorker { sources, jail }))
+        Ok((
+            service,
+            SiemWorker {
+                sources,
+                jail,
+                archive_companies: company.into_iter().collect(),
+            },
+        ))
     }
 
     pub(crate) async fn ban(
@@ -166,6 +187,13 @@ impl SiemService {
 impl SiemWorker {
     pub async fn run(self, service: Arc<SiemService>) {
         let mut workers = JoinSet::new();
+        if service.storage.is_some() && !self.archive_companies.is_empty() {
+            workers.spawn(
+                service
+                    .clone()
+                    .archive_worker(service.company, self.archive_companies),
+            );
+        }
         for source in self.sources {
             workers.spawn(collect(service.clone(), source));
         }

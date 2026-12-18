@@ -111,7 +111,7 @@ impl Config {
                 .split(',')
                 .map(str::trim)
                 .filter(|host| !host.is_empty())
-                .map(str::to_ascii_lowercase)
+                .map(str::to_owned)
                 .collect(),
             cors_allowed_origins: cors_origins()?,
             rustfs_storage_path: optional("RUSTFS_STORAGE_PATH")?

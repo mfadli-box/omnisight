@@ -13,7 +13,7 @@ services:
     environment:
       OSC_REST_BASE_URL: http://172.99.6.2:8080
       BFF_SESSION_SECRET_FILE: /run/secrets/bff_session_secret
-      OMNISIGHT_COMPANIES: ${OMNISIGHT_COMPANIES:-[]}
+      OMNISIGHT_COMPANIES: ${NAX_COMPANIES:-${OMNISIGHT_COMPANIES:-[]}}
     secrets: [bff_session_secret]
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/health').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]

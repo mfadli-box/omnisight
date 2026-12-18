@@ -69,7 +69,7 @@ function ReportsContent({company}:{company:string|null}) {
   const active=jobs.filter(job=>job.status==="QUEUED"||job.status==="RUNNING").length;
 
   return <main className="space-y-6">
-    <header><p className="text-sm font-medium text-blue-700">REPORTING & ANALYTICS</p><h1 className="text-3xl font-bold">Pusat laporan</h1><p className="mt-1 text-slate-500">Buat laporan dan pantau ringkasan operasional perusahaan.</p></header>
+    <header className="studio-section-heading studio-dashboard-heading"><div><h1>Pusat laporan</h1><p className="mt-1 text-slate-500">Buat laporan dan pantau ringkasan operasional perusahaan.</p></div></header>
     {!company&&<p>Pilih perusahaan untuk melihat laporan.</p>}
     {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-red-700">{error}</p>}
     {loading&&<p role="status">Memuat laporan…</p>}

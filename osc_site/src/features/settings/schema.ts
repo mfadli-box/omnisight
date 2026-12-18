@@ -1,3 +1,4 @@
+import { hrisMessage, validHrisLink } from "@/lib/hris-url";
 import { z } from "zod";
 import { ApiError } from "@/lib/api-client";
 
@@ -43,26 +44,12 @@ const name = z.string().trim().min(1, "Nama wajib diisi.").refine(
   "Nama harus terdiri dari maksimal 160 byte teks yang valid.",
 );
 
-function validHrisLink(value: string) {
-  if (!value) return true;
-  if (byteLength(value) > 2048 || !/^https:\/\//i.test(value) || /[?#\\\s\p{Cc}]/u.test(value)) return false;
-  try {
-    const url = new URL(value);
-    return !url.port && !url.username && !url.password &&
-      /^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z\d-]*[a-z][a-z\d-]*$/i.test(url.hostname) &&
-      !/\.(localhost|local)$/i.test(url.hostname) &&
-      /^[^@]+$/.test(value.slice("https://".length).split("/")[0]);
-  } catch {
-    return false;
-  }
-}
-
 export const companyFormSchema = (currentHrisLink = "") => z.object({
   company_code: code,
   company_name: name,
   hris_link: z.string().trim().refine(
-    (value) => value === currentHrisLink || validHrisLink(value),
-    "Masukkan URL HTTPS dengan nama domain tanpa kredensial, query, atau fragmen.",
+    (value) => !value || value === currentHrisLink || validHrisLink(value),
+    hrisMessage,
   ),
   is_active: z.boolean(),
 });
@@ -85,7 +72,7 @@ export function settingsError(error: unknown, subject: "company" | "area", savin
       ? "Kode area sudah dipakai atau area masih memiliki toko yang beroperasi."
       : "Kode perusahaan sudah digunakan. Gunakan kode lain.";
     if (error.status === 400 || error.status === 422) return subject === "company" && saving
-      ? "Periksa data perusahaan. Domain HRIS harus terdaftar pada konfigurasi server."
+      ? "Periksa data perusahaan. URL HRIS harus terdaftar pada konfigurasi server."
       : "Periksa kembali data yang dimasukkan.";
   }
   return saving ? "Perubahan gagal disimpan. Silakan coba lagi." : "Data gagal dimuat. Silakan coba lagi.";

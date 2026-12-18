@@ -24,7 +24,7 @@ function Workspace({ company }: { company: Company }) {
   const [editing, setEditing] = useState<Tool | null | undefined>();
   const [selected, setSelected] = useState<Tool>();
   const notices = useSettingsNotice();
-  return <section className={styles.directory}><header className={styles.heading}><div><h1>MCP Gateway</h1><p>{company.name}</p></div><Button onClick={() => setEditing(null)}>Tambah konektor</Button></header>
+  return <section className={styles.directory}><header className="studio-section-heading studio-dashboard-heading"><div><h1>MCP Gateway</h1><p>{company.name}</p></div><Button onClick={() => setEditing(null)}>Tambah konektor</Button></header>
     <Tabs.Root value={tab} onValueChange={setTab}><Tabs.List className="flex flex-wrap gap-2 mb-5" aria-label="MCP Gateway">
       <Tabs.Trigger className="table-action" value="tools">Registered Tools</Tabs.Trigger><Tabs.Trigger className="table-action" value="tester">Interactive Tester</Tabs.Trigger><Tabs.Trigger className="table-action" value="logs">Invocation Logs</Tabs.Trigger>
     </Tabs.List>

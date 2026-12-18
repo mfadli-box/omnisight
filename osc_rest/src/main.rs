@@ -201,7 +201,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .map_err(|_| io::Error::other("invalid SC01 configuration"))
         })
         .transpose()?;
-    let (siem, siem_worker) = SiemService::new(SiemRepository(pool.clone()), siem_config)?;
+    let (siem, mut siem_worker) = SiemService::with_storage(
+        SiemRepository(pool.clone()),
+        siem_config,
+        reporting.archive_client(),
+    )?;
+    if let Ok(ids) = env::var("NAX_BLACKLIST_ARCHIVE_COMPANIES") {
+        for id in ids.split(',').map(str::trim).filter(|id| !id.is_empty()) {
+            let company = uuid::Uuid::parse_str(id)?;
+            if !siem_worker.archive_companies.contains(&company) {
+                siem_worker.archive_companies.push(company);
+            }
+        }
+    }
     let pam_config = env::var_os("PAM_CONFIG_FILE")
         .map(|path| {
             serde_json::from_slice(&std::fs::read(path)?)

@@ -38,7 +38,7 @@ impl From<BanRow> for BannedIpDTO {
 }
 
 impl SiemRepository {
-    async fn scoped(
+    pub(crate) async fn scoped(
         &self,
         company: Uuid,
         snapshot: bool,
@@ -162,6 +162,20 @@ impl SiemRepository {
         auto_ban: bool,
     ) -> sqlx::Result<bool> {
         let mut tx = self.scoped(company, false).await?;
+        let queued = if auto_ban {
+            upsert_ban(
+                &mut tx,
+                company,
+                detection.ip,
+                detection.attack.code(),
+                3600,
+                false,
+            )
+            .await?
+            .is_some()
+        } else {
+            false
+        };
         sqlx::query(
             "INSERT INTO public.log_security_events
              (event_id, company_id, source_ip, attack_pattern, severity, raw_log)
@@ -179,20 +193,6 @@ impl SiemRepository {
         .bind(&detection.evidence)
         .execute(&mut *tx)
         .await?;
-        let queued = if auto_ban {
-            upsert_ban(
-                &mut tx,
-                company,
-                detection.ip,
-                detection.attack.code(),
-                3600,
-                false,
-            )
-            .await?
-            .is_some()
-        } else {
-            false
-        };
         tx.commit().await?;
         Ok(queued)
     }
@@ -281,4 +281,114 @@ async fn upsert_ban(
     .bind(Uuid::new_v4()).bind(company).bind(ip).bind(reason).bind(f64::from(duration))
     .bind(MAX_ACTIVE_BANS).bind(manual).fetch_optional(&mut **tx).await?;
     Ok(row.map(BannedIpDTO::from))
+}
+
+pub(crate) type BlacklistRow = (
+    Uuid,
+    DateTime<Utc>,
+    String,
+    String,
+    String,
+    String,
+    Uuid,
+    Option<DateTime<Utc>>,
+);
+impl SiemRepository {
+    pub(crate) async fn pending(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        company: Uuid,
+        until: DateTime<Utc>,
+    ) -> sqlx::Result<Vec<BlacklistRow>> {
+        let locked: bool =
+            sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1::text, 0))")
+                .bind(format!("blacklist-archive:{company}"))
+                .fetch_one(&mut **tx)
+                .await?;
+        if !locked {
+            return Ok(Vec::new());
+        }
+        sqlx::query_as(
+            "SELECT id,occurred_at,host(ip),action,reason,evidence,source_id,expires_at
+              FROM public.trx_blacklist_pending WHERE company_id=$1 AND occurred_at<$2
+              ORDER BY occurred_at,id LIMIT 5000",
+        )
+        .bind(company)
+        .bind(until)
+        .fetch_all(&mut **tx)
+        .await
+    }
+    pub(crate) async fn finish_archive(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        company: Uuid,
+        ids: &[Uuid],
+        first: DateTime<Utc>,
+        last: DateTime<Utc>,
+        hash: &str,
+    ) -> sqlx::Result<()> {
+        sqlx::query(
+            "INSERT INTO public.log_blacklist_archive
+            (archive_id,company_id,first_at,last_at,row_count,sha256)
+            VALUES ($1,$2,$3,$4,$5,$6)",
+        )
+        .bind(ids[0])
+        .bind(company)
+        .bind(first)
+        .bind(last)
+        .bind(ids.len() as i32)
+        .bind(hash)
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query("DELETE FROM public.trx_blacklist_pending WHERE company_id=$1 AND id=ANY($2)")
+            .bind(company)
+            .bind(ids)
+            .execute(&mut **tx)
+            .await?;
+        Ok(())
+    }
+    pub(crate) async fn archives(
+        &self,
+        company: Uuid,
+        page: u32,
+        size: u32,
+    ) -> sqlx::Result<Page<serde_json::Value>> {
+        let mut tx = self.scoped(company, true).await?;
+        let total=sqlx::query_scalar("SELECT count(*) FROM public.log_blacklist_archive WHERE company_id=$1 AND deleted_at IS NULL").bind(company).fetch_one(&mut *tx).await?;
+        let items = sqlx::query_scalar(
+            "SELECT to_jsonb(a) FROM (
+            SELECT archive_id,first_at,last_at,row_count,sha256,created_at
+            FROM public.log_blacklist_archive WHERE company_id=$1 AND deleted_at IS NULL
+            ORDER BY created_at DESC,archive_id LIMIT $2 OFFSET $3) a",
+        )
+        .bind(company)
+        .bind(i64::from(size))
+        .bind(i64::from(page - 1) * i64::from(size))
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(Page {
+            items,
+            total,
+            page,
+            page_size: size,
+        })
+    }
+    pub(crate) async fn archive_hash(
+        &self,
+        company: Uuid,
+        id: Uuid,
+    ) -> sqlx::Result<Option<String>> {
+        let mut tx = self.scoped(company, true).await?;
+        sqlx::query_scalar("SELECT sha256 FROM public.log_blacklist_archive WHERE company_id=$1 AND archive_id=$2 AND deleted_at IS NULL").bind(company).bind(id).fetch_optional(&mut *tx).await
+    }
+    pub(crate) async fn mark_deleted(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        company: Uuid,
+        id: Uuid,
+        actor: Uuid,
+    ) -> sqlx::Result<bool> {
+        Ok(sqlx::query("UPDATE public.log_blacklist_archive SET deleted_at=now(),deleted_by=$3 WHERE company_id=$1 AND archive_id=$2 AND deleted_at IS NULL").bind(company).bind(id).bind(actor).execute(&mut **tx).await?.rows_affected()==1)
+    }
 }

@@ -1,3 +1,4 @@
+import { hrisMessage, validHrisLink } from "@/lib/hris-url";
 import { z } from "zod";
 
 const byteLength = (value: string) => new TextEncoder().encode(value).length;
@@ -10,8 +11,7 @@ const companyFields = z.object({
   name: requiredName("Nama perusahaan"),
 });
 
-const hrisMessage = "Masukkan URL HRIS HTTPS yang valid.";
-const hrisUrl = z.url({ protocol: /^https$/, error: hrisMessage }).max(2048, "URL HRIS maksimal 2.048 karakter.");
+const hrisUrl = z.string().trim().refine(validHrisLink, hrisMessage);
 
 const adminFields = z.object({
   admin_username: z.string().trim().regex(/^[a-z0-9._-]{1,64}$/i, "Gunakan 1–64 huruf, angka, titik, garis bawah, atau tanda hubung.")

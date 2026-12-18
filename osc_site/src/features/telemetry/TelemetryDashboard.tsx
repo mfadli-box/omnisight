@@ -152,9 +152,9 @@ function CompanyTelemetry({ companyId }: { companyId: string }) {
 export function TelemetryDashboard() {
   const companyId = useCompanyStore((state) => state.currentCompanyId);
   return <section className="telemetry-dashboard">
-    <header className="telemetry-title">
+    <header className="studio-section-heading studio-dashboard-heading"><div>
       <h1>Telemetri Sistem</h1>
-      <p>Pantau CPU, Memori, Disk, dan Jaringan dari Agen Perusahaan Aktif.</p>
+      <p>Pantau CPU, Memori, Disk, dan Jaringan dari Agen Perusahaan Aktif.</p></div>
     </header>
     {companyId ? <CompanyTelemetry key={companyId} companyId={companyId} /> : <p>Memuat konteks perusahaan…</p>}
   </section>;

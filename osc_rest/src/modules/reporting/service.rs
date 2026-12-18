@@ -34,6 +34,10 @@ pub(crate) struct ReportDownload {
 }
 
 impl ReportingService {
+    pub fn archive_client(&self) -> Option<Client> {
+        self.storage.clone()
+    }
+
     pub fn new(repository: ReportingRepository, config: Option<DmsRustFsConfig>) -> Self {
         Self {
             repository,

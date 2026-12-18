@@ -1,5 +1,7 @@
 "use client";
 
+import { hrisHint } from "@/lib/hris-url";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useRef, useState, type FormEvent } from "react";
@@ -95,8 +97,8 @@ export function PlatformCompanies({ companies }: { companies: PlatformCompany[] 
         setError(response.status === 409 ? "Kode perusahaan atau nama pengguna sudah digunakan."
           : response.status === 404 && action !== "logout" ? "Perusahaan tidak ditemukan."
           : response.status === 400 && action === "super-admins" ? "Periksa isian akun Super Admin."
-          : response.status === 400 && method === "PATCH" ? "Periksa kode, nama, dan URL HRIS perusahaan."
-          : response.status === 400 ? "Periksa isian perusahaan dan administrator."
+          : response.status === 400 && method === "PATCH" ? "Periksa kode dan nama perusahaan. Pastikan URL HRIS terdaftar di server."
+          : response.status === 400 ? "Periksa isian perusahaan dan administrator. Jika diisi, URL HRIS harus terdaftar di server."
           : "Operasi gagal. Silakan coba lagi.");
         return;
       }
@@ -157,7 +159,7 @@ export function PlatformCompanies({ companies }: { companies: PlatformCompany[] 
   }
 
   return <main className="content platform-content">
-    <header className="platform-page-heading">
+    <header className="studio-section-heading studio-dashboard-heading">
       <h1 id="platform-companies-title">Perusahaan</h1>
       <Button variant="outline" disabled={busy} onClick={() => { void send("logout", "POST"); }}>
         <LogOut size={15} aria-hidden="true" /> Keluar
@@ -197,7 +199,8 @@ export function PlatformCompanies({ companies }: { companies: PlatformCompany[] 
               <TextField label="Nama Perusahaan" name="name" required maxLength={160}
                 defaultValue={editedCompany?.name} disabled={busy} error={fieldErrors.name} />
               <TextField label="URL HRIS (opsional)" name="hris_url" type="url" inputMode="url" maxLength={2048}
-                defaultValue={editedCompany?.hris_url ?? ""} disabled={busy} error={fieldErrors.hris_url} />
+                aria-describedby="platform-hris-hint" defaultValue={editedCompany?.hris_url ?? ""} disabled={busy} error={fieldErrors.hris_url} />
+              <p className="text-sm text-[var(--muted)]" id="platform-hris-hint">{hrisHint}</p>
             </>}
             {editedCompany ? <Field>
               <FieldLabel htmlFor="platform-company-status">Status Perusahaan</FieldLabel>

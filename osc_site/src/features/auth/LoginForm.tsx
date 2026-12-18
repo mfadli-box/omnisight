@@ -75,7 +75,7 @@ export function LoginForm({ companies, initialCompany = "", destination = "/dash
     await request("login", { ...tenant, username: values.username.trim(), password: values.password });
   }
 
-  return <div className="login-card"><h1>{mode === "mfa" ? "Verifikasi akun" : mode === "complete" ? "Autentikasi berhasil" : "Masuk ke OmniSight"}</h1>
+  return <div className="login-card"><h1>{mode === "mfa" ? "Verifikasi akun" : mode === "complete" ? "Autentikasi berhasil" : "Masuk ke North Axis"}</h1>
     <p>{mode === "mfa" ? "Masukkan kode dari aplikasi autentikator Anda." : mode === "complete" ? `Anda akan diarahkan ke ${destinationLabel} dalam beberapa detik.` : "Gunakan akun perusahaan Anda untuk melanjutkan."}</p>
     {notice && <FallbackNoticeBanner />}
     {error && <FieldError>{error}</FieldError>}

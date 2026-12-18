@@ -101,3 +101,48 @@ pub(crate) async fn unban(
         .await?;
     Ok(StatusCode::ACCEPTED)
 }
+
+pub(crate) async fn archives(
+    Extension(service): Extension<Arc<SiemService>>,
+    Extension(tenant): Extension<TenantContext>,
+    Query(query): Query<ListQuery>,
+) -> Result<Json<Page<serde_json::Value>>, SiemError> {
+    let (page, size) = query.pagination()?;
+    Ok(Json(
+        service
+            .repository
+            .archives(tenant.company_id, page, size)
+            .await?,
+    ))
+}
+pub(crate) async fn download_archive(
+    Extension(service): Extension<Arc<SiemService>>,
+    Extension(tenant): Extension<TenantContext>,
+    Path(id): Path<uuid::Uuid>,
+) -> Result<Response, SiemError> {
+    let bytes = service.download_archive(tenant.company_id, id).await?;
+    Ok((
+        [
+            (
+                "content-type",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string(),
+            ),
+            (
+                "content-disposition",
+                format!("attachment; filename=blacklist-{id}.xlsx"),
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+pub(crate) async fn delete_archive(
+    Extension(service): Extension<Arc<SiemService>>,
+    Extension(tenant): Extension<TenantContext>,
+    Path(id): Path<uuid::Uuid>,
+) -> Result<StatusCode, SiemError> {
+    service
+        .delete_archive(tenant.company_id, id, tenant.user_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}

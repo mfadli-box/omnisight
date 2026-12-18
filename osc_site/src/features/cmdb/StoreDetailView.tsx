@@ -6,7 +6,7 @@ import type { Company } from "@/types/company";
 import Link from "next/link";
 import { useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
-import { ArrowLeft, CreditCard, EthernetPort, LayoutGrid, MapPin, Monitor, Smartphone, Store, TvMinimal, WalletCards } from "lucide-react";
+import { ArrowLeft, CreditCard, EthernetPort, LayoutGrid, MapPin, Monitor, Smartphone, TvMinimal, WalletCards } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { storeDetailSchema, storeOptionsSchema } from "@/features/cmdb/schema";
 import { useCompanyStore } from "@/store/useCompanyStore";
@@ -37,19 +37,18 @@ function StoreDetail({ company, code }: { company: Company; code: string }) {
     <Link className={styles.back} href="/cmdb/stores"><ArrowLeft size={17} aria-hidden="true" /> Kembali ke aset toko</Link>
     {!response && <StoreSkeleton message="Memuat detail toko" />}
     {response?.error && <>
-      <Card className={styles.emptyCard}><h1>{code}</h1><p>Detail toko tidak tersedia.</p></Card>
+      <header className="studio-section-heading studio-dashboard-heading"><div><h1>{code}</h1><p>Detail toko tidak tersedia.</p></div></header>
       <StoreToast message={response.error} error><Button variant="outline" onClick={() => setRevision((value) => value + 1)}>Coba lagi</Button></StoreToast>
     </>}
     {detail && <>
-      <Card className={styles.detailHeader}>
-        <div className={styles.pageTitle}><span className={styles.featureIcon}><Store size={25} aria-hidden="true" /></span>
-          <div><code>{detail.store_code}</code><h1>{detail.store_name}</h1><p>{company.name}</p></div></div>
+      <header className="studio-section-heading studio-dashboard-heading">
+        <div><h1>{detail.store_name}</h1><p>{detail.store_code} · {company.name}</p></div>
         <div className={styles.headerFacts}>
           <span><MapPin size={16} aria-hidden="true" /> {detail.area_code} · {detail.area_name}</span>
           <span><EthernetPort size={16} aria-hidden="true" /> <code>{detail.ip_address ?? "—"}</code></span>
           <StatusBadge status={detail.status} />
         </div>
-      </Card>
+      </header>
       <Tabs.Root defaultValue="overview" className={styles.workspace}>
         <Tabs.List className={styles.tabs} aria-label="Detail aset toko">
           {tabs.map(({ value, label, icon: Icon }) => <Tabs.Trigger key={value} value={value} className={styles.tab}>

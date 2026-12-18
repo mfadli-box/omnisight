@@ -12,7 +12,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
     </div>
     <aside className="studio-auth-aside" aria-hidden="true">
       <div><div className="studio-auth-symbol"><Brand iconOnly /></div>
-        <div className="studio-auth-name">OmniSight</div>
+        <div className="studio-auth-name">North Axis</div>
         <p>Operasi Infrastruktur dan Pemantauan Layanan.</p>
       </div>
     </aside>

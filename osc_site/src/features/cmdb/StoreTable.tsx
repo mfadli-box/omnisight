@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { ColumnDef, ColumnFiltersState, PaginationState, SortingState } from "@tanstack/react-table";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
-import { Ellipsis, Eye, MapPin, Pencil, Plus, Store as StoreIcon } from "lucide-react";
+import { Ellipsis, Eye, MapPin, Pencil, Plus } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/components/ui/data-table/DataTable";
 import { SearchableCombobox } from "@/components/ui/searchable-combobox";
@@ -77,11 +77,12 @@ function StoreDirectory({ company }: { company: Company }) {
   function reload() { setToast(""); setRevision((current) => current + 1); }
 
   return <section className={styles.workspace} aria-labelledby="stores-title">
-    <header className={styles.heading}>
-      <div className={styles.pageTitle}><span className={styles.featureIcon}><StoreIcon size={23} aria-hidden="true" /></span>
-        <div><h1 id="stores-title">Aset toko</h1><p>{company.name}</p></div></div>
+    <header className="studio-section-heading studio-dashboard-heading">
+      <div><h1 id="stores-title">Aset toko</h1><p>{company.name}</p></div>
       {options?.can_create && options.areas.length > 0 && <Button onClick={() => setDialog({ kind: "create" })}><Plus size={18} /> Tambah toko</Button>}
     </header>
+    {options && !options.areas.length && <p role="status">Belum ada akses area. Hubungi administrator perusahaan untuk menetapkan area toko.</p>}
+    {options && options.areas.length > 0 && !options.can_create && <p role="status">Anda tidak memiliki izin menambah toko di perusahaan ini.</p>}
     <Card className={styles.tableCard} aria-busy={loading}>
       <div className={styles.filters}>
         <SearchableCombobox label="Filter area" emptyLabel="Semua area" options={options?.areas.map(({ id, code, name }) => ({ id, name: `${code} · ${name}` })) ?? []}

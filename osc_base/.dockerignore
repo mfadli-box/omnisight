@@ -9,5 +9,6 @@
 !migrations/agent-identity-v1.sql
 !migrations/status-page-v1.sql
 !migrations/alert-management-v1.sql
+!migrations/blacklist-archive-v1.sql
 !pg_hba.conf
 !900-bootstrap.sh

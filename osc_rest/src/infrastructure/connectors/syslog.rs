@@ -301,6 +301,7 @@ pub async fn collect(service: Arc<SiemService>, source: LogSource) {
                     && (current.identity != (metadata.dev(), metadata.ino())
                         || metadata.len() < current.offset)
                 {
+                    service.rotated.notify_one();
                     tail = Some(Tail::open(&source.path, false).await?);
                 }
             }

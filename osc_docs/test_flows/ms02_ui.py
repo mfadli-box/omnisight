@@ -8,6 +8,39 @@ origin = "http://127.0.0.1:" + str(int(os.environ["MS02_TEST_PORT"]))
 slug = "11111111-1111-4111-8111-111111111111"
 
 
+def check_archives(page):
+    files = [dict(archive_id=slug, first_at="2026-12-18T00:00:00Z", last_at="2026-12-18T08:00:00Z",
+                  created_at="2026-12-19T00:00:00Z", row_count=3, sha256="a" * 64)]
+
+    def archive(route):
+        if route.request.method == "DELETE":
+            assert route.request.url.endswith("/" + slug)
+            files.clear()
+            route.fulfill(status=204)
+        elif route.request.url.endswith("/download"):
+            route.fulfill(body=b"PK", content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        else:
+            route.fulfill(json=dict(items=files, total=len(files)))
+
+    page.route("**/api/proxy/siem/blacklist-archives**", archive)
+    page.goto(origin + "/gateway/nginx")
+    expect(page.locator(".studio-section-heading.studio-dashboard-heading h1")).to_be_visible()
+    page.get_by_role("tab", name="Arsip Blacklist").click()
+    for width in (390, 1920):
+        page.set_viewport_size({"width": width, "height": 920})
+        page.get_by_role("button", name="Hapus", exact=True).click()
+        page.get_by_role("button", name="Batal").click()
+        assert files and page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Unduh", exact=True).click()
+    assert download.value.suggested_filename == "blacklist-" + slug + ".xlsx"
+    page.get_by_role("button", name="Hapus", exact=True).click()
+    page.get_by_role("button", name="Hapus permanen").click()
+    expect(page.get_by_text("Belum ada arsip blacklist.")).to_be_visible()
+    assert not files
+    print("PASS arsip blacklist")
+
+
 def check_table_width(page):
     options = dict(can_create_company=False, can_update_company=False, can_create_area=False,
                    can_update_area=False, can_export=False)
@@ -102,6 +135,9 @@ def test_uptime(page):
                              headers={"Origin": origin.replace("http:", "https:")},
                              data={"companyId": slug, "username": "fixture", "password": "fixture"})
     assert auth.ok, auth.status
+    from platform_hris_ui import check_hris
+    check_hris(page, origin)
+    check_archives(page)
     check_table_width(page)
     monitor = dict(monitor_id=slug, company_id=slug, name="Layanan uji", type="https",
                    target_url="https://example.test", interval_sec=60, timeout_sec=10, is_active=True)

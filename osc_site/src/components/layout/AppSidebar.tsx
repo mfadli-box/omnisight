@@ -12,7 +12,7 @@ export function AppSidebar({ sections, collapsed = false, onNavigate }: Props) {
   const pathname = usePathname();
   return <aside className={collapsed ? "sidebar sidebar-collapsed" : "sidebar"} data-slot="sidebar">
     <div className="sidebar-brand-row" data-slot="sidebar-header">
-      <Link href="/dashboard" className="side-brand" onClick={onNavigate} aria-label="Dasbor OmniSight">
+      <Link href="/dashboard" className="side-brand" onClick={onNavigate} aria-label="Dasbor North Axis">
         <Brand iconOnly={collapsed} />
       </Link>
     </div>

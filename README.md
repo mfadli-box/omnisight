@@ -1,8 +1,10 @@
-# OmniSight
+# North Axis (NAX)
 
-OmniSight adalah platform pengelolaan infrastruktur dan operasi DevSecOps yang dikembangkan secara bertahap. Stack memakai PostgreSQL 19.0, REST API Rust/Axum, penyimpanan RustFS, frontend Next.js dengan Radix UI, serta agen dan penjadwal Go untuk Linux dan Windows.
+North Axis (`north_axis`, singkatan `nax`) adalah platform pengelolaan infrastruktur dan operasi DevSecOps yang dikembangkan secara bertahap. Stack memakai PostgreSQL 19.0, REST API Rust/Axum, penyimpanan RustFS, frontend Next.js dengan Radix UI, serta agen dan penjadwal Go untuk Linux dan Windows.
 
 Lihat [pedoman pembangunan](osc_docs/planning/RE-001.md) untuk kebutuhan, alokasi IP, keputusan template, dan pemetaan 15 sistem referensi. Lihat [AGENTS.md](AGENTS.md) untuk pembagian tanggung jawab dan aturan kerja.
+
+[Rancangan transisi North Axis dan gateway](osc_docs/planning/RE-003.md)
 
 ## Struktur
 
@@ -78,3 +80,15 @@ docker compose -f osc_base/compose.yml -p omnisight-base-check down --volumes
 ```
 
 Uji memeriksa bootstrap, agregasi harian dan bulanan, partisi audit, isolasi recovery HRIS, serta pembatasan sesi dan role runtime. Hasil eksekusi tercatat di [catatan basis data](osc_base/notes/20261216-001.md#verifikasi).
+
+## Instalasi baru North Axis
+
+[Compose North Axis](compose.nax.yml) memakai proyek `north_axis` dengan layanan `nax_base`, `nax_rest`, `nax_site`, `nax_auto`, `nax_safe` dan proxy `osc_main`. Nama lama pada direktori sumber, sesi dan protokol agen dipertahankan untuk kompatibilitas. Gunakan Docker Compose yang mendukung `!override`. Ikuti tata cara penyediaan jaringan, akun PostgreSQL, sertifikat, kredensial dan identitas agen di masing-masing modul. Variabel wajib untuk memeriksa konfigurasi adalah `NAX_AGENT_ID`, `NAX_AGENT_ENDPOINT` dan `NAX_SITE_BIND_IP`. Simpan konfigurasi lokal di `osc_docs/secrets/nax.env`.
+
+```sh
+docker compose --env-file osc_docs/secrets/nax.env -f compose.nax.yml config --services
+```
+
+Pada instalasi baru, setelah RustFS sehat siapkan bucket dan izin aplikasi dengan `sh osc_rest/init-rustfs.sh --north-axis --env-file osc_docs/secrets/nax.env`. Jika lokasi berkas kredensial aplikasi disesuaikan, ekspor kedua variabel jalur `NAX_RUSTFS_APP_ACCESS_KEY_FILE` dan `NAX_RUSTFS_APP_SECRET_KEY_FILE` ke proses shell ini.
+
+Jangan menjalankan stack baru bersamaan dengan instalasi terdahulu pada jaringan yang sama. Keduanya memakai alokasi IP yang sama. Untuk instalasi lama gunakan Compose per modul hingga volume, identitas, dan prosedur pemulihan dipetakan sesuai [RE-003](osc_docs/planning/RE-003.md).

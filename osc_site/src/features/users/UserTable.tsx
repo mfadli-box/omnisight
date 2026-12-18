@@ -142,7 +142,7 @@ function Directory({ company }: { company: Company }) {
   }
 
   return <section className={styles.directory} aria-labelledby="users-title">
-    <div className={styles.heading}>
+    <div className="studio-section-heading studio-dashboard-heading">
       <div><h1 id="users-title">Manajemen Pengguna</h1><p>{company.name}</p></div>
       {options?.can_create && <Button onClick={() => setDialog({ kind: "create" })}>
         <Plus size={18} aria-hidden="true" /> Tambah Pengguna

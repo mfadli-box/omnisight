@@ -73,7 +73,7 @@ function AreaDirectory({ company }: { company: Company }) {
   }
 
   return <section className={styles.directory} aria-labelledby="areas-title">
-    <header className={styles.heading}>
+    <header className="studio-section-heading studio-dashboard-heading">
       <div><h1 id="areas-title">Manajemen Area</h1><p className={styles.scope}><MapPin size={15} aria-hidden="true" /> {company.name}</p></div>
       {options.data?.can_create_area && <Button type="button" onClick={() => setDialog({ record: null })}>
         <Plus size={18} aria-hidden="true" /> Tambah Area

@@ -1,0 +1,85 @@
+# Instalasi baru North Axis. Gunakan jaringan blackbox khusus sesuai RE-001.
+name: north_axis
+services:
+  nax_base:
+    extends: {file: osc_base/compose.yml, service: osc_base}
+  nax_safe:
+    extends: {file: osc_rest/compose.yml, service: osc_safe}
+    container_name: nax_safe
+  nax_rest:
+    extends: {file: osc_rest/compose.yml, service: osc_rest}
+    depends_on: !override
+      nax_base: {condition: service_healthy}
+      nax_safe: {condition: service_healthy}
+    environment:
+      DB_PLATFORM_PASSWORD_FILE: /run/secrets/db_platform_password
+      TELEMETRY_BIND: 0.0.0.0:8443
+      TELEMETRY_MASTER_KEY_FILE: /run/secrets/telemetry_master_key
+      TELEMETRY_TLS_CERT_FILE: /run/secrets/telemetry_cert
+      TELEMETRY_TLS_KEY_FILE: /run/secrets/telemetry_key
+    secrets: [db_platform_password, telemetry_master_key, telemetry_cert, telemetry_key]
+  nax_site:
+    extends: {file: osc_site/compose.yml, service: osc_site}
+    depends_on:
+      nax_rest: {condition: service_healthy}
+    networks:
+      blackbox:
+        aliases: [osc_site]
+  osc_main:
+    extends: {file: osc_site/compose.presentation.yml, service: osc_main}
+    depends_on: !override
+      nax_site: {condition: service_healthy}
+  nax_auto:
+    extends: {file: osc_auto/compose.yml, service: osc_auto}
+    depends_on:
+      nax_rest: {condition: service_healthy}
+    environment:
+      MAINTENANCE_DB_HOST: 172.99.6.1
+      MAINTENANCE_PASSWORD_FILE: /run/secrets/maintenance_password
+    secrets: [maintenance_password]
+
+volumes:
+  pgdata: {}
+  rustfs_data: {}
+  agent_buffer: {}
+networks:
+  blackbox:
+    external: true
+    name: blackbox
+secrets:
+  db_admin_password:
+    file: ${NAX_DB_ADMIN_SECRET_FILE:-./osc_docs/secrets/db_admin_password}
+  db_password:
+    file: ${NAX_DB_RUNTIME_SECRET_FILE:-./osc_docs/secrets/db_password}
+  jwt_secret:
+    file: ${NAX_JWT_SECRET_FILE:-./osc_docs/secrets/jwt_secret}
+  mfa_key:
+    file: ${NAX_MFA_SECRET_FILE:-./osc_docs/secrets/mfa_key}
+  rustfs_admin_access_key:
+    file: ${NAX_RUSTFS_ADMIN_ACCESS_KEY_FILE:-./osc_docs/secrets/rustfs_admin_access_key}
+  rustfs_admin_secret_key:
+    file: ${NAX_RUSTFS_ADMIN_SECRET_KEY_FILE:-./osc_docs/secrets/rustfs_admin_secret_key}
+  rustfs_app_access_key:
+    file: ${NAX_RUSTFS_APP_ACCESS_KEY_FILE:-./osc_docs/secrets/rustfs_app_access_key}
+  rustfs_app_secret_key:
+    file: ${NAX_RUSTFS_APP_SECRET_KEY_FILE:-./osc_docs/secrets/rustfs_app_secret_key}
+  db_platform_password:
+    file: ${NAX_DB_PLATFORM_SECRET_FILE:-./osc_docs/secrets/db_platform_password}
+  telemetry_master_key:
+    file: ${NAX_TELEMETRY_MASTER_KEY_FILE:-./osc_docs/secrets/telemetry_master_key}
+  telemetry_cert:
+    file: ${NAX_TELEMETRY_CERT_FILE:-./osc_docs/secrets/telemetry_cert.crt}
+  telemetry_key:
+    file: ${NAX_TELEMETRY_KEY_FILE:-./osc_docs/secrets/telemetry_key.key}
+  bff_session_secret:
+    file: ${NAX_BFF_SECRET_FILE:-./osc_docs/secrets/bff_session_secret}
+  site_cert:
+    file: ${NAX_SITE_TLS_CERT_FILE:-./osc_docs/secrets/site_tls.crt}
+  site_key:
+    file: ${NAX_SITE_TLS_KEY_FILE:-./osc_docs/secrets/site_tls.key}
+  hmac_key:
+    file: ${NAX_AGENT_HMAC_FILE:-./osc_docs/secrets/hmac_key}
+  telemetry_ca:
+    file: ${NAX_TELEMETRY_CA_FILE:-./osc_docs/secrets/telemetry_ca.crt}
+  maintenance_password:
+    file: ${NAX_DB_MAINTENANCE_SECRET_FILE:-./osc_docs/secrets/db_maintenance_password}

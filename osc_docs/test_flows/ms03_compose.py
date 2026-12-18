@@ -33,7 +33,8 @@ def flight(folder):
         file.chmod(0o444)
 
     def service(name, env, files=()):
-        return {"image": "omnisight-" + name + ":ms03a", "pull_policy": "never", "environment": env,
+        image = os.environ.get("NAX_TEST_IMAGE_" + name.upper(), "omnisight-" + name + ":ms03a")
+        return {"image": image, "pull_policy": "never", "environment": env,
                 "volumes": [f"{folder / f}:/run/secrets/{f}:ro" for f in files]}
 
     target = "http://target:8181/health"

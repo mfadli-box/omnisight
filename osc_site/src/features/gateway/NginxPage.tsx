@@ -17,12 +17,14 @@ import { nginxError, nginxPath, nginxRequest } from "./nginx-api";
 import { ProxyHostDialog } from "./ProxyHostDialog";
 import { SslManagerDialog } from "./SslManagerDialog";
 import { ProxyHostTable, type HostTab } from "./ProxyHostTable";
+import { BlacklistArchives } from "./BlacklistArchives";
 
 const batchSize = 100;
 type Dialog = { kind: "create" } | { kind: "edit" | "ssl" | "delete"; host: ProxyHost };
 
 function Workspace({ company }: { company: Company }) {
   const [page, setPage] = useState(1);
+  const [tab, setTab] = useState("hosts");
   const [dialog, setDialog] = useState<Dialog>();
   const [pending, setPending] = useState<"test" | "reload" | "delete">();
   const [deleteError, setDeleteError] = useState("");
@@ -71,7 +73,7 @@ function Workspace({ company }: { company: Company }) {
   }
 
   return <section className={`${styles.directory} grid-cols-1`}>
-    <header className={styles.heading}>
+    <header className="studio-section-heading studio-dashboard-heading">
       <div><h1>Nginx Reverse Proxy</h1><p>{company.name}</p></div>
       <Button type="button" disabled={!data || !safe || !!pending} onClick={() => setDialog({ kind: "create" })}><Plus size={17} />Tambah host</Button>
     </header>
@@ -84,13 +86,13 @@ function Workspace({ company }: { company: Company }) {
       </div>
     </Card>
 
-    <Tabs.Root defaultValue="hosts" className="min-w-0">
+    <Tabs.Root value={tab} onValueChange={setTab} className="min-w-0">
       <Tabs.List className="mb-4 flex flex-wrap gap-2" aria-label="Konfigurasi reverse proxy">
-        {([["hosts", "Proxy Hosts"], ["certificates", "SSL Certificates"], ["upstreams", "Upstreams"]] as const).map(([value, label]) =>
+        {([["hosts", "Proxy Hosts"], ["certificates", "SSL Certificates"], ["upstreams", "Upstreams"], ["archives", "Arsip Blacklist"]] as const).map(([value, label]) =>
           <Tabs.Trigger key={value} className="table-action data-[state=active]:bg-[var(--soft)] data-[state=active]:text-[var(--accent)]" value={value}>{label}</Tabs.Trigger>)}
       </Tabs.List>
       <div className={styles.tableCard}>
-        {hosts.failed || !safe ? <SettingsError message={safe ? nginxError(hosts.error, "list") : "Daftar host tidak cocok dengan perusahaan aktif."} retry={hosts.refresh} />
+        {tab === "archives" ? <Tabs.Content value="archives"><BlacklistArchives company={company.id} /></Tabs.Content> : hosts.failed || !safe ? <SettingsError message={safe ? nginxError(hosts.error, "list") : "Daftar host tidak cocok dengan perusahaan aktif."} retry={hosts.refresh} />
           : !data ? <SettingsSkeleton /> : <>
             {(["hosts", "certificates", "upstreams"] as HostTab[]).map((tab) =>
               <Tabs.Content value={tab} key={tab}>

@@ -28,9 +28,13 @@ function searchable(text: string) {
   return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("id-ID");
 }
 
+function upperFirstWords(text: string) {
+  return text.replace(/(^|\s)\p{L}/gu, (letter) => letter.toLocaleUpperCase("id-ID"));
+}
+
 export function SearchableCombobox({
   options, value, onChange, label, disabled, emptyLabel, emptyMessage = "Tidak ada hasil.", selectedLabel,
-  searchPlaceholder = "Cari nama…", onSearchChange, errorId, triggerRef,
+  searchPlaceholder: searchHint = "Cari nama…", onSearchChange, errorId, triggerRef,
 }: Props) {
   const id = useId();
   const labelId = `${id}-label`;
@@ -38,7 +42,8 @@ export function SearchableCombobox({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const selected = options.find((option) => option.id === value);
-  const placeholder = emptyLabel ?? `Pilih ${label.toLocaleLowerCase("id-ID")}`;
+  const placeholder = upperFirstWords(emptyLabel ?? `Pilih ${label}`);
+  const searchPlaceholder = upperFirstWords(searchHint);
   const term = searchable(query.trim());
   const visible = onSearchChange || !term ? options : options.filter((option) =>
     searchable([option.name, ...(option.keywords ?? [])].join(" ")).includes(term));

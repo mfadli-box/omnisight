@@ -414,6 +414,18 @@ pub fn siem_router(
     let guard = |method, action| guard_permission(&rbac, method, Section::Siem, action);
     let routes = Router::new()
         .route(
+            "/api/v1/siem/blacklist-archives",
+            guard(get(siem::archives), Action::View),
+        )
+        .route(
+            "/api/v1/siem/blacklist-archives/{id}/download",
+            guard(get(siem::download_archive), Action::Export),
+        )
+        .route(
+            "/api/v1/siem/blacklist-archives/{id}",
+            guard(delete(siem::delete_archive), Action::Delete),
+        )
+        .route(
             "/api/v1/siem/events",
             guard(get(siem::events), Action::View),
         )

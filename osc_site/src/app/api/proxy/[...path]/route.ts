@@ -31,7 +31,7 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
   const pamStart = request.method === "POST" && path.join("/") === "pam/sessions/start";
   const dmsUpload = request.method === "POST" && path.length === 4 && path[0] === "dms" && path[1] === "documents" && path[3] === "versions";
   const dmsDownload = request.method === "GET" && path.length === 4 && path[0] === "dms" && path[1] === "documents" && path[3] === "download";
-  const reportDownload = request.method === "GET" && path.length === 4 && path[0] === "reports" && path[1] === "jobs" && path[3] === "download";
+  const reportDownload = request.method === "GET" && path.length === 4 && ((path[0] === "reports" && path[1] === "jobs") || (path[0] === "siem" && path[1] === "blacklist-archives")) && path[3] === "download";
   const timeout = AbortSignal.timeout(ssl ? 240_000 : nginxMutation ? 75_000 : dmsUpload || dmsDownload || reportDownload ? 90_000 : pamStart ? 40_000 : 10_000);
   try {
     const url = new URL(`${baseUrl()}/api/v1/${path.map(encodeURIComponent).join("/")}`);

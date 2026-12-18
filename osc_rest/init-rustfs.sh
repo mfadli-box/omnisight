@@ -2,6 +2,15 @@
 set -eu
 
 rest_dir=$(dirname "$0")
+compose_file="$rest_dir/compose.yml"
+storage_service=osc_safe
+if [ "${1:-}" = "--north-axis" ]; then
+    shift
+    compose_file="$rest_dir/../compose.nax.yml"
+    storage_service=nax_safe
+    OMNISIGHT_RUSTFS_APP_ACCESS_KEY_FILE=${NAX_RUSTFS_APP_ACCESS_KEY_FILE:-}
+    OMNISIGHT_RUSTFS_APP_SECRET_KEY_FILE=${NAX_RUSTFS_APP_SECRET_KEY_FILE:-}
+fi
 app_access=${OMNISIGHT_RUSTFS_APP_ACCESS_KEY_FILE:-$rest_dir/../osc_docs/secrets/rustfs_app_access_key}
 app_secret=${OMNISIGHT_RUSTFS_APP_SECRET_KEY_FILE:-$rest_dir/../osc_docs/secrets/rustfs_app_secret_key}
 access=$(cat "$app_access")
@@ -14,7 +23,7 @@ case "$secret" in
 esac
 
 printf '%s\n' "$access" "$secret" |
-    docker compose -f "$rest_dir/compose.yml" "$@" exec -T osc_safe sh -ec '
+    docker compose -f "$compose_file" "$@" exec -T "$storage_service" sh -ec '
         IFS= read -r app_access
         IFS= read -r app_secret
         admin_access=$(cat /run/secrets/rustfs_admin_access_key)

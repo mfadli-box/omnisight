@@ -61,7 +61,7 @@ function CompanyDirectory({ company }: { company: Company }) {
   const failed = records.failed || options.failed;
   const loading = !records.data || !options.data;
   return <section className={styles.directory} aria-labelledby="companies-title">
-    <header className={styles.heading}>
+    <header className="studio-section-heading studio-dashboard-heading">
       <div><h1 id="companies-title">Manajemen Perusahaan</h1><p>Kelola identitas perusahaan dan endpoint HRIS.</p></div>
       {options.data?.can_create_company && <Button type="button" onClick={() => setDialog({ record: null })}>
         <Plus size={18} aria-hidden="true" /> Tambah perusahaan

@@ -76,7 +76,7 @@ export function Dashboard() {
   ];
 
   return <div className="studio-dashboard">
-    <header className="studio-dashboard-heading"><h1>Ringkasan</h1></header>
+    <header className="studio-section-heading studio-dashboard-heading"><h1>Ringkasan</h1></header>
     {unavailable ? <Card className="studio-trend-empty"><p role="status">Telemetri Tidak Tersedia Untuk Ruang Kerja Ini.</p></Card> : <>
       <div className="studio-metric-grid">
         {cards.map(({ label, value, icon: Icon }) => (

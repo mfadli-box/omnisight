@@ -1,6 +1,7 @@
 services:
 
-  osc_site_proxy:
+  osc_main:
+    container_name: osc_main
     build:
       context: .
       dockerfile: Dockerfile.proxy
@@ -20,7 +21,7 @@ services:
       - ./nginx.presentation.conf:/etc/nginx/nginx.conf:ro
     secrets: [site_cert, site_key]
     ports:
-      - "${OMNISIGHT_SITE_BIND_IP:?Tentukan IP antarmuka VM}:36663:8443"
+      - "${NAX_SITE_BIND_IP:-${OMNISIGHT_SITE_BIND_IP:?Tentukan IP antarmuka VM}}:36663:8443"
     networks:
       blackbox:
         ipv4_address: 172.99.6.5
