@@ -1,12 +1,16 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import * as Dialog from "@radix-ui/react-dialog";
+import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose } from "@/components/ui/dialog";
+import { Field, FieldLabel, FieldError } from "@/components/ui/field";
+import { TextField } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { LoaderCircle, X } from "lucide-react";
 import { SearchableCombobox } from "@/components/ui/searchable-combobox";
-import { apiClient } from "@/lib/api-client";
+import { apiClient, ApiError } from "@/lib/api-client";
 import { cmdbError, storeFormSchema, storeStatus, type Store, type StoreArea, type StoreFormValues } from "@/features/cmdb/schema";
 import type { Company } from "@/types/company";
 import styles from "./stores.module.css";
@@ -53,24 +57,25 @@ export function StoreFormDialog({ company, areas, store, initialArea, onClose, o
         body: JSON.stringify(body),
       });
       onSaved(store ? "Perubahan toko tersimpan." : "Toko berhasil ditambahkan.");
-    } catch (error) { setError(cmdbError(error)); }
+    } catch (error) {
+      if (!store && error instanceof ApiError && error.status === 409) {
+        form.setError("store_code", { message: cmdbError(error) }, { shouldFocus: true });
+      } else setError(cmdbError(error));
+    }
   });
 
   function field(name: Exclude<keyof StoreFormValues, "area_id" | "status">, label: string, maxLength: number) {
-    return <label className={styles.label}>{label}
-      <input {...form.register(name)} maxLength={maxLength} readOnly={name === "store_code" && !!store}
-        inputMode={name === "phone_imei" ? "numeric" : name === "phone_number" ? "tel" : undefined}
-        autoComplete="off" aria-invalid={!!errors[name]} />
-      {errors[name] && <span className={styles.fieldError} role="alert">{errors[name].message}</span>}
-    </label>;
+    return <TextField label={label} {...form.register(name)} maxLength={maxLength}
+      readOnly={name === "store_code" && !!store} error={errors[name]?.message}
+      inputMode={name === "phone_imei" ? "numeric" : name === "phone_number" ? "tel" : undefined}
+      autoComplete="off" />;
   }
 
-  return <Dialog.Root open onOpenChange={(open) => { if (!open && !isSubmitting) onClose(); }}>
-    <Dialog.Portal><Dialog.Overlay className={styles.overlay} />
-      <Dialog.Content className={styles.dialog}>
+  return <Dialog open onOpenChange={(open) => { if (!open && !isSubmitting) onClose(); }}>
+    <DialogContent className={styles.dialog}>
         <header className={styles.heading}>
-          <div><Dialog.Title>{store ? "Edit toko" : "Tambah toko"}</Dialog.Title><Dialog.Description>{company.name}</Dialog.Description></div>
-          <Dialog.Close asChild><button type="button" disabled={isSubmitting} className={styles.iconButton} aria-label="Tutup dialog"><X size={20} /></button></Dialog.Close>
+          <div><DialogTitle>{store ? "Edit toko" : "Tambah toko"}</DialogTitle><DialogDescription>{company.name}</DialogDescription></div>
+          <DialogClose asChild><Button type="button" disabled={isSubmitting} variant="ghost" size="icon" aria-label="Tutup dialog"><X size={20} /></Button></DialogClose>
         </header>
         <form noValidate onSubmit={submit}>
           <fieldset className={styles.formGrid} disabled={isSubmitting}>
@@ -78,12 +83,18 @@ export function StoreFormDialog({ company, areas, store, initialArea, onClose, o
             {field("store_name", "Nama toko", 160)}
             <div><Controller control={form.control} name="area_id" render={({ field }) =>
               <SearchableCombobox label="Area toko" options={areas.map((area) => ({ id: area.id, name: `${area.code} · ${area.name}` }))}
-                value={field.value} onChange={field.onChange} />
-            } />{errors.area_id && <span role="alert" className={styles.fieldError}>{errors.area_id.message}</span>}</div>
+                value={field.value} onChange={field.onChange} triggerRef={field.ref}
+                errorId={errors.area_id ? "store-area-error" : undefined} />
+            } /><FieldError id="store-area-error">{errors.area_id?.message}</FieldError></div>
             <div className={styles.formPair}>
-              <label className={styles.label}>Status<select {...form.register("status")}>
-                {storeStatus.options.map((status) => <option key={status} value={status}>{status}</option>)}
-              </select></label>
+              <Field data-invalid={!!errors.status}>
+                <FieldLabel htmlFor="store-status">Status</FieldLabel>
+                <NativeSelect id="store-status" {...form.register("status")} aria-invalid={!!errors.status}
+                  aria-describedby={errors.status ? "store-status-error" : undefined}>
+                  {storeStatus.options.map(status => <option key={status} value={status}>{status}</option>)}
+                </NativeSelect>
+                <FieldError id="store-status-error">{errors.status?.message}</FieldError>
+              </Field>
               {field("ip_address", "Alamat IP", 45)}
             </div>
             <div className={styles.formPair}>
@@ -92,16 +103,15 @@ export function StoreFormDialog({ company, areas, store, initialArea, onClose, o
             </div>
             {field("phone_imei", "IMEI", 15)}
           </fieldset>
-          {error && <p className={styles.formError} role="alert">{error}</p>}
+          <FieldError>{error}</FieldError>
           <footer className={styles.formActions}>
-            <button type="button" className={styles.secondary} onClick={onClose} disabled={isSubmitting}>Batal</button>
-            <button className={styles.primary} type="submit" disabled={isSubmitting || (!!store && !isDirty)}>
+            <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>Batal</Button>
+            <Button type="submit" disabled={isSubmitting || (!!store && !isDirty)}>
               {isSubmitting && <LoaderCircle size={16} className="spin" aria-hidden="true" />}
               {isSubmitting ? "Menyimpan…" : store ? "Simpan perubahan" : "Tambah toko"}
-            </button>
+            </Button>
           </footer>
         </form>
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+    </DialogContent>
+  </Dialog>;
 }

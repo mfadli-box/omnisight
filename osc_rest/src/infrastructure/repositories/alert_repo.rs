@@ -4,6 +4,7 @@ use serde_json::Value;
 use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
+use crate::application::use_cases::alert::AlertResource;
 use crate::{
     application::use_cases::alert::{
         AlertStore, Delivery, EvaluateSample, Evaluation, EvaluationRule, Sample,
@@ -78,7 +79,8 @@ impl AlertStore for AlertRepository {
             "SELECT {RULE_COLUMNS} FROM public.dat_alert_rules
                             WHERE company_id = $1 ORDER BY rule_id LIMIT $2 OFFSET $3"
         );
-        self.page(company, page, size, sqlx::AssertSqlSafe(query), rule_dto).await
+        self.page(company, page, size, sqlx::AssertSqlSafe(query), rule_dto)
+            .await
     }
 
     async fn incidents(
@@ -91,7 +93,14 @@ impl AlertStore for AlertRepository {
             "SELECT {INCIDENT_COLUMNS} FROM public.trx_incidents
             WHERE company_id = $1 ORDER BY triggered_at DESC, incident_id LIMIT $2 OFFSET $3"
         );
-        self.page(company, page, size, sqlx::AssertSqlSafe(query), incident_dto).await
+        self.page(
+            company,
+            page,
+            size,
+            sqlx::AssertSqlSafe(query),
+            incident_dto,
+        )
+        .await
     }
 
     async fn channels(
@@ -104,7 +113,8 @@ impl AlertStore for AlertRepository {
             "SELECT {CHANNEL_COLUMNS} FROM public.dat_notification_channels
                             WHERE company_id = $1 ORDER BY channel_id LIMIT $2 OFFSET $3"
         );
-        self.page(company, page, size, sqlx::AssertSqlSafe(query), channel_dto).await
+        self.page(company, page, size, sqlx::AssertSqlSafe(query), channel_dto)
+            .await
     }
 
     async fn create_rule(
@@ -186,6 +196,82 @@ impl AlertStore for AlertRepository {
         let incident = incident_dto(row)?;
         tx.commit().await?;
         Ok(incident)
+    }
+
+    async fn set_active(
+        &self,
+        company: Uuid,
+        actor: Uuid,
+        kind: AlertResource,
+        id: Uuid,
+        active: bool,
+    ) -> Result<(), AlertError> {
+        let mut tx = self.scoped(company).await?;
+        // Coordinate with the evaluator and, for channels, with delivery claims.
+        for seed in [81_i64, 82] {
+            if seed == 82 && matches!(kind, AlertResource::Rule) {
+                break;
+            }
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,$2))")
+                .bind(company.to_string())
+                .bind(seed)
+                .execute(&mut *tx)
+                .await?;
+        }
+        let (select, update, action) = match kind {
+            AlertResource::Rule => ("SELECT is_active FROM public.dat_alert_rules WHERE company_id=$1 AND rule_id=$2 FOR UPDATE",
+                "UPDATE public.dat_alert_rules SET is_active=$3 WHERE company_id=$1 AND rule_id=$2","ALERT_RULE_STATUS"),
+            AlertResource::Channel => ("SELECT is_active FROM public.dat_notification_channels WHERE company_id=$1 AND channel_id=$2 FOR UPDATE",
+                "UPDATE public.dat_notification_channels SET is_active=$3 WHERE company_id=$1 AND channel_id=$2","ALERT_CHANNEL_STATUS"),
+        };
+        let previous = sqlx::query_scalar::<_, bool>(sqlx::AssertSqlSafe(select))
+            .bind(company)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(AlertError::NotFound)?;
+        if previous == active {
+            tx.commit().await?;
+            return Ok(());
+        }
+        if matches!(kind, AlertResource::Rule) {
+            let open = sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT FROM public.trx_incidents
+                WHERE company_id=$1 AND rule_id=$2 AND status IN ('TRIGGERED','ACKNOWLEDGED'))",
+            )
+            .bind(company)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if open {
+                return Err(AlertError::OpenIncident);
+            }
+            // Start the duration window from scratch and ignore queued samples from the previous period.
+            sqlx::query("INSERT INTO public.trx_alert_rule_state(company_id,rule_id,last_sample_at,violating_since)
+                VALUES ($1,$2,clock_timestamp(),NULL) ON CONFLICT (company_id,rule_id)
+                DO UPDATE SET last_sample_at=excluded.last_sample_at,violating_since=NULL")
+                .bind(company).bind(id).execute(&mut *tx).await?;
+        } else if !active {
+            sqlx::query(
+                "UPDATE public.trx_alert_deliveries SET finished_at=now(), outcome='failed'
+                WHERE company_id=$1 AND channel_id=$2 AND finished_at IS NULL",
+            )
+            .bind(company)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query(sqlx::AssertSqlSafe(update))
+            .bind(company)
+            .bind(id)
+            .bind(active)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO public.log_audit_trail(company_id,user_id,module_code,action_type,resource_id,new_state,http_status)
+            VALUES($1,$2,'MS03',$3,$4,jsonb_build_object('is_active',$5::boolean),204)")
+            .bind(company).bind(actor).bind(action).bind(id.to_string()).bind(active).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn evaluation_companies(&self) -> Result<Vec<Uuid>, AlertError> {

@@ -7,7 +7,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 export type AuditFilters = { search: string; start: string; end: string; action: string; module: string };
 
 const actions = ["CREATE", "UPDATE", "DELETE", "LOGIN", "EXECUTE", "AGENT_ENDPOINT_PLANNED", "AGENT_ENDPOINT_CHANGED"];
-const modules = ["SM00", "SM01", "SM02", "SM03", "MS01", "GW01", "NM01", "AM05"];
+const modules = ["SM00", "SM01", "SM02", "SM03", "MS01", "MS02", "MS03", "GW01", "NM01", "AM05"];
 
 export function AuditFilterBar({ value, onChange }: { value: AuditFilters; onChange: (value: AuditFilters) => void }) {
   const change = (key: keyof AuditFilters, next: string) => onChange({ ...value, [key]: next });

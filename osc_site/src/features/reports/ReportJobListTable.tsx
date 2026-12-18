@@ -2,7 +2,7 @@
 import { useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Download } from "lucide-react";
-import { DataTable } from "@/components/ui/data-table";
+import { CellText, DataTable } from "@/components/ui/data-table";
 import type { ReportJob, ReportTemplate } from "./types";
 
 export function ReportJobListTable({jobs,templates,company}:{jobs:ReportJob[];templates:ReportTemplate[];company:string}) {
@@ -32,7 +32,14 @@ export function ReportJobListTable({jobs,templates,company}:{jobs:ReportJob[];te
     {accessorKey:"status",header:"Status",cell:({row})=>{
       const job=row.original;
       const status={QUEUED:"Menunggu",RUNNING:"Diproses",COMPLETED:"Selesai",FAILED:"Gagal"}[job.status] ?? job.status;
-      return <div><span className={`rounded-full px-2 py-1 text-xs font-semibold ${job.status==="FAILED"?"bg-red-100 text-red-800":job.status==="COMPLETED"?"bg-emerald-100 text-emerald-800":"bg-blue-100 text-blue-800"}`}>{status}</span>{job.status==="RUNNING"&&<progress aria-label="Laporan sedang diproses" className="mt-2 block w-24"/>}{job.status==="FAILED"&&job.error_message&&<p className="mt-1 text-xs text-red-700">{job.error_message}</p>}</div>;
+      const error = job.status === "FAILED" ? job.error_message : null;
+      const color = job.status === "FAILED" ? "bg-red-100 text-red-800"
+        : job.status === "COMPLETED" ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800";
+      return <CellText formatted={<div className="flex items-center gap-2">
+        <span className={`rounded-full px-2 py-1 text-xs font-semibold ${color}`}>{status}</span>
+        {job.status === "RUNNING" && <progress aria-label="Laporan sedang diproses" className="w-24" />}
+        {error && <span className="text-xs text-red-700">{error}</span>}
+      </div>}>{error ? `${status} · ${error}` : status}</CellText>;
     }},
     {accessorKey:"completed_at",header:"Selesai",cell:({getValue})=>{const date=getValue<string|null>();return date?new Date(date).toLocaleString("id-ID"):"—";}},
     {id:"download",header:"Berkas",enableSorting:false,enableColumnFilter:false,cell:({row})=><button disabled={row.original.status!=="COMPLETED"||downloading!==null} onClick={()=>void download(row.original)} className="flex items-center gap-1 text-blue-700 disabled:opacity-40"><Download size={16}/> Unduh</button>},

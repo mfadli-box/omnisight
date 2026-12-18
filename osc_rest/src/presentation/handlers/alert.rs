@@ -11,10 +11,14 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
-    application::use_cases::alert::AlertService,
+    application::{rbac::RbacService, use_cases::alert::AlertService},
     domain::entities::alert::{
         AlertError, AlertPage, AlertRuleDTO, CreateAlertRuleRequest,
         CreateNotificationChannelRequest, IncidentDTO, NotificationChannelDTO,
+    },
+    domain::{
+        entities::rbac::{Action, RbacError, Section},
+        AuthSession,
     },
     presentation::middleware::tenant::TenantContext,
 };
@@ -22,6 +26,7 @@ use crate::{
 impl IntoResponse for AlertError {
     fn into_response(self) -> Response {
         let (status, error) = match self {
+            Self::OpenIncident => (StatusCode::CONFLICT, "open_incident"),
             Self::Invalid => (StatusCode::BAD_REQUEST, "invalid_alert_configuration"),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             Self::Conflict => (StatusCode::CONFLICT, "incident_already_resolved"),
@@ -104,5 +109,48 @@ pub(crate) async fn create_channel(
     Ok((
         StatusCode::CREATED,
         Json(service.create_channel(tenant.company_id, request).await?),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Activation {
+    is_active: bool,
+}
+
+pub(crate) async fn set_active(
+    Extension(service): Extension<Arc<AlertService>>,
+    Extension(actor): Extension<AuthSession>,
+    Extension(resource): Extension<crate::application::use_cases::alert::AlertResource>,
+    Path(id): Path<Uuid>,
+    Json(request): Json<Activation>,
+) -> Result<StatusCode, AlertError> {
+    service
+        .set_active(
+            actor.company_id,
+            actor.user_id,
+            resource,
+            id,
+            request.is_active,
+        )
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn options(
+    Extension(rbac): Extension<Arc<RbacService>>,
+    Extension(actor): Extension<AuthSession>,
+) -> Result<Json<serde_json::Value>, RbacError> {
+    let permission = |action| {
+        rbac.store
+            .has_permission(actor.user_id, actor.company_id, Section::Alerting, action)
+    };
+    let (create, update, export) = tokio::try_join!(
+        permission(Action::Create),
+        permission(Action::Update),
+        permission(Action::Export)
+    )?;
+    Ok(Json(
+        json!({"can_create":create, "can_update":update, "can_export":export}),
     ))
 }

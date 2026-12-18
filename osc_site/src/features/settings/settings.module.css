@@ -49,9 +49,6 @@
 }
 
 .url {
-  display: block;
-  max-width: 280px;
-  overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 13px;
 }

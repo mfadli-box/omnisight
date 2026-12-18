@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Activity, Gauge, Radio, RadioTower } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { DataTable } from "@/components/ui/data-table";
+import { CellText, DataTable } from "@/components/ui/data-table";
 import { SearchableCombobox } from "@/components/ui/searchable-combobox";
 import { apiClient } from "@/lib/api-client";
 import { chartPoints, MetricsChart } from "@/features/telemetry/MetricsChart";
@@ -18,7 +18,7 @@ const dateTime = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeSty
 const percentage = new Intl.NumberFormat("id-ID", { style: "percent", maximumFractionDigits: 1 });
 const columns: ColumnDef<Agent>[] = [
   { accessorKey: "agent_id", header: "Agen" },
-  { accessorKey: "hostname", header: "Host", cell: ({ row }) => row.original.hostname ?? "—" },
+  { accessorKey: "hostname", header: "Host", cell: ({ row }) => <CellText>{row.original.hostname ?? "—"}</CellText> },
   { accessorKey: "status", header: "Status", cell: ({ row }) => {
     const isOnline = row.original.status === "ONLINE";
     return <Badge className={isOnline ? "telemetry-online" : "telemetry-neutral"}>

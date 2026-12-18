@@ -7,5 +7,7 @@
 !migrations/role-sa-v1.sql
 !migrations/navigation-v1.sql
 !migrations/agent-identity-v1.sql
+!migrations/status-page-v1.sql
+!migrations/alert-management-v1.sql
 !pg_hba.conf
 !900-bootstrap.sh

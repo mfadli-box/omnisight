@@ -1,5 +1,6 @@
 "use client";
 
+import { CellText } from "@/components/ui/data-table/CellText";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -45,7 +46,7 @@ function AreaDirectory({ company }: { company: Company }) {
   const canUpdate = options.data?.can_update_area === true;
 
   const columns = useMemo<ColumnDef<AreaRecord>[]>(() => [
-    { accessorKey: "area_code", header: "Kode Area", cell: ({ row }) => <span className={styles.code}>{row.original.area_code}</span> },
+    { accessorKey: "area_code", header: "Kode Area", cell: ({ row }) => <span className={styles.code}><CellText>{row.original.area_code}</CellText></span> },
     { accessorKey: "area_name", header: "Nama Area" },
     { id: "is_active", accessorFn: (row) => row.is_active ? "Aktif" : "Non-Aktif", header: "Status", enableColumnFilter: false,
       cell: ({ row }) => <StatusBadge active={row.original.is_active} /> },

@@ -32,10 +32,11 @@ type entry struct {
 type backlog struct {
 	cipher.AEAD
 	items []entry
+	path  string
 }
 
 func (b *backlog) push(body []byte) error {
-	if len(body) > 128*1024 {
+	if len(body) > maxBody {
 		return errors.New("sample exceeds buffer limit")
 	}
 	if b.AEAD == nil {
@@ -51,12 +52,16 @@ func (b *backlog) push(body []byte) error {
 			return err
 		}
 	}
-	if len(b.items) >= 32 {
+	now := time.Now()
+	for len(b.items) > 0 && !b.items[0].expires.After(now) {
+		b.items = b.items[1:]
+	}
+	if len(b.items) >= maxSamples {
 		b.items = b.items[1:]
 		slog.Warn("telemetry queue full, oldest sample dropped")
 	}
-	b.items = append(b.items, entry{b.Seal(nil, nil, body, nil), time.Now().Add(5 * time.Minute)})
-	return nil
+	b.items = append(b.items, entry{b.Seal(nil, nil, body, nil), now.Add(maxAge)})
+	return b.save()
 }
 
 func (c *Client) deliver(ctx context.Context, endpoint *url.URL, r report) (bool, error) {
@@ -97,7 +102,7 @@ func (c *Client) SendTelemetry(ctx context.Context, payload collector.SystemMetr
 			c.flush(ctx, endpoint)
 			return nil
 		}
-		if !retry || errors.Is(ctx.Err(), context.Canceled) {
+		if !retry {
 			return sendErr
 		}
 		if attempt == 3 || ctx.Err() != nil || endpoint == c.secondary {
@@ -110,10 +115,7 @@ func (c *Client) SendTelemetry(ctx context.Context, payload collector.SystemMetr
 		select {
 		case <-time.After(time.Second << attempt):
 		case <-ctx.Done():
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return c.queue(r, ctx.Err())
-			}
-			return ctx.Err()
+			return c.queue(r, ctx.Err())
 		}
 	}
 	return errors.New("telemetry attempts exhausted")
@@ -132,6 +134,14 @@ func (c *Client) flush(parent context.Context, endpoint *url.URL) {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
 	b := &c.pending
+	before := len(b.items)
+	defer func() {
+		if len(b.items) != before {
+			if err := b.save(); err != nil {
+				slog.Warn("telemetry buffer checkpoint failed", "error", err)
+			}
+		}
+	}()
 	for sent := 0; len(b.items) > 0 && sent < 4 && ctx.Err() == nil; {
 		item := b.items[0]
 		if time.Now().Before(item.expires) {

@@ -1,0 +1,11 @@
+# Overlay opsional. Tambahkan hanya setelah tujuan HTTPS perusahaan disetujui.
+services:
+  osc_rest:
+    environment:
+      ALERT_ENCRYPTION_KEY_FILE: /run/secrets/alert_key
+      ALERT_APPROVED_WEBHOOKS: ${OMNISIGHT_ALERT_APPROVED_WEBHOOKS:-[]}
+    secrets: [alert_key]
+
+secrets:
+  alert_key:
+    file: ${OMNISIGHT_ALERT_KEY_FILE:-../osc_docs/secrets/alert_key}

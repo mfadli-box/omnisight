@@ -10,7 +10,10 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /omnisight-agent ./cmd/
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS certificates
 RUN apk add --no-cache ca-certificates
 
+RUN mkdir -p /var/lib/osc-agent && chmod 0700 /var/lib/osc-agent
+
 FROM scratch
+COPY --from=certificates --chown=10001:10001 /var/lib/osc-agent /var/lib/osc-agent
 COPY --from=certificates /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /omnisight-agent /bin/omnisight-agent
 USER 10001:10001

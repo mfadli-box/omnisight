@@ -1,3 +1,4 @@
+import { CellText } from "@/components/ui/data-table/CellText";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -8,7 +9,7 @@ import styles from "../stores.module.css";
 const columns: ColumnDef<Edc>[] = [
   { accessorKey: "bank_name", header: "Bank" },
   { accessorKey: "edc_model", header: "Model terminal" },
-  { accessorKey: "connection_type", header: "Koneksi", cell: ({ row }) => <Badge className={styles.neutral}>{row.original.connection_type}</Badge> },
+  { accessorKey: "connection_type", header: "Koneksi", cell: ({ row }) => <Badge className={styles.neutral}><CellText>{row.original.connection_type}</CellText></Badge> },
   { accessorKey: "connected_to", header: "Kasir" },
   { accessorKey: "mid", header: "MID" },
   { accessorKey: "tid", header: "TID" },

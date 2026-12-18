@@ -1,5 +1,6 @@
 "use client";
 
+import { CellText } from "@/components/ui/data-table/CellText";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useWorkspaceCompany } from "@/components/layout/workspace-company";
@@ -25,10 +26,10 @@ function CompanyDirectory({ company }: { company: Company }) {
   const canUpdate = options.data?.can_update_company === true;
 
   const columns = useMemo<ColumnDef<CompanyRecord>[]>(() => [
-    { accessorKey: "company_code", header: "Kode", cell: ({ row }) => <span className={styles.code}>{row.original.company_code}</span> },
+    { accessorKey: "company_code", header: "Kode", cell: ({ row }) => <span className={styles.code}><CellText>{row.original.company_code}</CellText></span> },
     { accessorKey: "company_name", header: "Nama Perusahaan" },
     { accessorKey: "hris_link", header: "URL HRIS", cell: ({ row }) =>
-      row.original.hris_link ? <span className={styles.url}>{row.original.hris_link}</span> : <span className={styles.muted}>—</span> },
+      row.original.hris_link ? <span className={styles.url}><CellText>{row.original.hris_link}</CellText></span> : <span className={styles.muted}>—</span> },
     { id: "status", accessorFn: (row) => row.is_active ? "Aktif" : "Inaktif", header: "Status",
       cell: ({ row }) => <StatusBadge active={row.original.is_active} /> },
     { accessorKey: "created_at", header: "Dibuat", enableColumnFilter: false,

@@ -65,3 +65,7 @@ Gunakan [DataTable](src/components/ui/data-table/DataTable.tsx) untuk daftar dat
 Untuk daftar yang dipaginasi REST, teruskan `ServerTableState` melalui prop `server`. Gunakan `canExport` sesuai izin yang dikembalikan REST. Ekspor tabel lokal memuat hasil filter dari seluruh halaman, sedangkan ekspor tabel yang dipaginasi REST memuat baris pada halaman aktif.
 
 Tampilan yang membutuhkan struktur sel khusus, seperti matriks izin, memakai [TableFrame](src/components/ui/data-table/TableFrame.tsx) untuk kerangka tabel dan gulir horizontal.
+
+Setiap judul kolom dan baris data tetap satu baris. Bila lebar tabel melebihi ruang yang tersedia, gulir horizontal berada di dalam bingkai tabel. Teks hingga 100 karakter ditampilkan utuh. Teks yang lebih panjang menampilkan 100 karakter pertama dan tanda elipsis. Arahkan penunjuk, fokuskan dengan papan ketik atau ketuk teks untuk membaca isi lengkap di tooltip.
+
+DataTable menerapkan [CellText](src/components/ui/data-table/CellText.tsx) secara otomatis pada kolom standar. Untuk kolom dengan fungsi `cell` sendiri, bungkus teks dinamis dengan `<CellText>{teks}</CellText>`. Gabungkan nilai majemuk dalam satu teks dan gunakan prop `formatted` bila nilai pendek membutuhkan tampilan khusus. Pertahankan nilai asli pada accessor agar pencarian, pengurutan, filter dan ekspor menggunakan data lengkap.

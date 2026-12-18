@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useWorkspaceCompany } from "@/components/layout/workspace-company";
 import type { Company } from "@/types/company";
 import Link from "next/link";
@@ -37,7 +38,7 @@ function StoreDetail({ company, code }: { company: Company; code: string }) {
     {!response && <StoreSkeleton message="Memuat detail toko" />}
     {response?.error && <>
       <Card className={styles.emptyCard}><h1>{code}</h1><p>Detail toko tidak tersedia.</p></Card>
-      <StoreToast message={response.error} error><button className={styles.secondary} onClick={() => setRevision((value) => value + 1)}>Coba lagi</button></StoreToast>
+      <StoreToast message={response.error} error><Button variant="outline" onClick={() => setRevision((value) => value + 1)}>Coba lagi</Button></StoreToast>
     </>}
     {detail && <>
       <Card className={styles.detailHeader}>

@@ -15,6 +15,12 @@ use crate::domain::entities::alert::{
     WebhookPayloadDTO,
 };
 
+#[derive(Clone, Copy)]
+pub enum AlertResource {
+    Rule,
+    Channel,
+}
+
 pub struct Sample {
     pub at: DateTime<Utc>,
     pub payload: Value,
@@ -84,6 +90,14 @@ pub trait AlertStore: Send + Sync {
         channel: NotificationChannelDTO,
         sealed: &[u8],
     ) -> Result<NotificationChannelDTO, AlertError>;
+    async fn set_active(
+        &self,
+        company: Uuid,
+        actor: Uuid,
+        kind: AlertResource,
+        id: Uuid,
+        active: bool,
+    ) -> Result<(), AlertError>;
     async fn evaluation_companies(&self) -> Result<Vec<Uuid>, AlertError>;
     async fn process(&self, company: Uuid, evaluate: EvaluateSample) -> Result<(), AlertError>;
     async fn delivery_companies(&self) -> Result<Vec<Uuid>, AlertError>;
@@ -188,6 +202,19 @@ impl AlertService {
             is_active: request.is_active.unwrap_or(true),
         };
         self.repository.create_channel(channel, &encrypted).await
+    }
+
+    pub(crate) async fn set_active(
+        &self,
+        company: Uuid,
+        actor: Uuid,
+        kind: AlertResource,
+        id: Uuid,
+        active: bool,
+    ) -> Result<(), AlertError> {
+        self.repository
+            .set_active(company, actor, kind, id, active)
+            .await
     }
 
     pub async fn run(self: Arc<Self>) {

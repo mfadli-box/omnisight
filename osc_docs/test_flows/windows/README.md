@@ -1,4 +1,4 @@
-# Uji manual OmniSight Agent A2 pada Windows x64
+# Uji manual OmniSight Agent A3 pada Windows x64
 
 Gunakan mesin uji Windows x64 tanpa layanan `OmniSightAgent`. Ekstrak ZIP ke folder lokal yang hanya dapat diubah administrator. Gunakan PowerShell 64-bit versi 5.1 atau lebih baru sebagai Administrator. Ikuti kebijakan eksekusi organisasi. Biner dan skrip uji belum ditandatangani. Paket tidak memerlukan Python atau Go.
 
@@ -13,6 +13,8 @@ Get-Content .\SHA256SUMS.txt
 ```
 
 Skrip memasang layanan otomatis dengan akun LocalService di `Program Files\OmniSight-A2-Test`, memberi akses tulis hanya ke subfolder state bagi akun layanan, lalu memeriksa start, status, pergantian PID saat restart, stop dan uninstall. Kunci acak sementara dan tujuan loopback yang tidak melayani telemetri menguji kondisi offline. Hasil normal berakhir dengan `PASS pembersihan`. Bila skrip terhenti setelah instalasi, jalankan `.\Test-Agent.ps1 -Mode Cleanup` untuk membersihkan instalasi uji.
+
+Pada paket A3, uji offline juga menunggu antrean di folder state, melakukan restart, dan mencocokkan rekaman sebelumnya dengan antrean yang bertambah. Cari pesan `PASS antrean offline bertahan setelah restart`. Uji ini tidak membuktikan penerimaan server. Untuk uji online terisolasi, putuskan kedua listener sementara, tunggu antrean terbentuk dan pulihkan salah satu listener sebelum lima menit. Periksa bahwa sampel lama bertanda `buffered` masuk satu kali per `sample_id` dan tampilan terakhir tetap memakai sampel langsung.
 
 ## Pemulihan setelah reboot
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { CellText } from "@/components/ui/data-table/CellText";
 import { useWorkspaceCompany } from "@/components/layout/workspace-company";
 import { useEffect, useMemo, useState } from "react";
 import type { ColumnDef, PaginationState, SortingState } from "@tanstack/react-table";
@@ -102,12 +103,10 @@ function Directory({ company }: { company: Company }) {
 
     const result: ColumnDef<UserRecord>[] = [
       { accessorKey: "username", header: "Username", ...sortable,
-        cell: ({ row }) => <strong>{row.original.username}</strong> },
+        cell: ({ row }) => <strong><CellText>{row.original.username}</CellText></strong> },
       { id: "full_name", header: "Nama dan Email", ...sortable,
         accessorFn: (user) => [user.full_name, user.email].filter(Boolean).join(" · "),
-        cell: ({ row }) => <div className={styles.person}>
-          <span>{row.original.full_name}</span>{row.original.email && <small>{row.original.email}</small>}
-        </div> },
+      },
       { id: "placement", header: "Penempatan Utama", accessorFn: placement, ...displayOnly },
       { id: "status", header: "Status", accessorFn: (user) => statusLabels[user.status], ...sortable,
         cell: ({ row }) => <Badge className={statusColor[row.original.status]}>{statusLabels[row.original.status]}</Badge> },

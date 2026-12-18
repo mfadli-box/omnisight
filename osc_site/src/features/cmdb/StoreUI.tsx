@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import type { ReactNode } from "react";
 import { CircleAlert, Check, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -25,7 +26,7 @@ export function StoreToast({ message, error = false, children }: { message: stri
 }
 
 export function DismissToast({ onDismiss }: { onDismiss: () => void }) {
-  return <button className={styles.iconButton} onClick={onDismiss} aria-label="Tutup notifikasi"><X size={16} /></button>;
+  return <Button variant="ghost" size="icon" onClick={onDismiss} aria-label="Tutup notifikasi"><X size={16} /></Button>;
 }
 
 export function StoreFacts({ entries }: { entries: readonly (readonly [string, ReactNode])[] }) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { CellText } from "@/components/ui/data-table/CellText";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Pencil, ShieldCheck, Trash2 } from "lucide-react";
 import { StatusBadge } from "@/features/settings/SettingsUi";
@@ -20,7 +21,7 @@ export function ProxyHostTable({ hosts, tab, edit, ssl, remove }: {
   const domain: ColumnDef<ProxyHost> = { accessorKey: "domain_name", header: "Domain" };
   const upstream: ColumnDef<ProxyHost> = {
     accessorKey: "upstream_url", header: "Upstream utama",
-    cell: ({ row }) => <span className="break-all font-mono text-xs">{row.original.upstream_url}</span>,
+    cell: ({ row }) => <span className="font-mono text-xs"><CellText>{row.original.upstream_url}</CellText></span>,
   };
   const sslStatus: ColumnDef<ProxyHost> = {
     id: "ssl",
@@ -33,7 +34,7 @@ export function ProxyHostTable({ hosts, tab, edit, ssl, remove }: {
   };
   const actions: ColumnDef<ProxyHost> = {
     id: "actions", header: "Aksi", enableHiding: false,
-    cell: ({ row: { original: host } }) => <div className="flex flex-wrap gap-2">
+    cell: ({ row: { original: host } }) => <div className="flex gap-2">
       {tab !== "certificates" && <button type="button" className="table-action" onClick={() => edit(host)} aria-label={`Edit ${host.domain_name}`}><Pencil size={15} />Edit</button>}
       {tab !== "upstreams" && <button type="button" className="table-action" onClick={() => ssl(host)} aria-label={`Kelola SSL ${host.domain_name}`}><ShieldCheck size={15} />SSL</button>}
       {tab === "hosts" && <button type="button" className="table-action" onClick={() => remove(host)} aria-label={`Hapus ${host.domain_name}`}><Trash2 size={15} />Hapus</button>}
@@ -45,13 +46,13 @@ export function ProxyHostTable({ hosts, tab, edit, ssl, remove }: {
     actions,
   ] : tab === "certificates" ? [
     domain, sslStatus,
-    { accessorKey: "ssl_cert_path", header: "Berkas sertifikat", cell: ({ row }) => <span className="break-all text-xs">{row.original.ssl_cert_path ?? "—"}</span> },
+    { accessorKey: "ssl_cert_path", header: "Berkas sertifikat", cell: ({ row }) => <span className="text-xs"><CellText>{row.original.ssl_cert_path ?? "—"}</CellText></span> },
     actions,
   ] : [
     domain, upstream,
     { id: "pool", accessorFn: (host) => host.upstreams.join("\n"), header: "Upstream cadangan",
       cell: ({ row }) => row.original.upstreams.length
-        ? <ul className="space-y-1">{row.original.upstreams.map((url) => <li className="break-all font-mono text-xs" key={url}>{url}</li>)}</ul>
+        ? <span className="font-mono text-xs"><CellText>{row.original.upstreams.join(" · ")}</CellText></span>
         : "—" },
     health, actions,
   ];

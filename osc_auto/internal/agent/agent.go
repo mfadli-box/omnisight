@@ -88,6 +88,11 @@ func run(ctx context.Context, ready func()) error {
 		return err
 	}
 	defer client.HTTP.CloseIdleConnections()
+	if dir := os.Getenv("AGENT_BUFFER_DIR"); dir != "" {
+		if err := client.EnableBuffer(dir); err != nil {
+			return fmt.Errorf("initialize telemetry buffer: %w", err)
+		}
+	}
 	if path := os.Getenv("MAINTENANCE_PASSWORD_FILE"); path != "" {
 		scheduler, err := maintenance.New(path, os.Getenv("MAINTENANCE_DB_HOST"))
 		if err != nil {

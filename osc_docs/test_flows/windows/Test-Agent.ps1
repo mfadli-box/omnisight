@@ -11,6 +11,7 @@ $root = Join-Path $env:ProgramFiles 'OmniSight-A2-Test'
 $exe = Join-Path $root 'osc-agent.exe'
 $state = Join-Path $root 'state'
 $health = Join-Path $state 'health'
+$bufferFile = Join-Path $state 'telemetry-v1.queue'
 $key = Join-Path $root 'hmac_key'
 $record = Join-Path $root 'test.json'
 $reg = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
@@ -23,6 +24,22 @@ function Invoke-Agent([string]$Action) {
 }
 function Get-BootTime {
     (Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().Ticks.ToString()
+}
+function Get-BufferedSamples {
+    $until = (Get-Date).AddSeconds(35)
+    while ((Get-Date) -lt $until) {
+        if (Test-Path -LiteralPath $bufferFile) {
+            $items = @(Get-Content -LiteralPath $bufferFile -Raw | ConvertFrom-Json)
+            if ($items.Count -gt 0 -and $items.Count -le 32) {
+                foreach ($item in $items) {
+                    if ([Convert]::FromBase64String($item).Length -le 28) { throw 'Rekaman buffer tidak valid' }
+                }
+                return $items
+            }
+        }
+        Start-Sleep -Seconds 1
+    }
+    throw 'Buffer tidak terisi dalam 35 detik'
 }
 function Confirm-Agent([bool]$Online) {
     $service = Get-AgentService
@@ -50,7 +67,7 @@ function Remove-TestAgent {
         for ($i=0; $i -lt 15 -and (Get-AgentService); $i++) { Start-Sleep -Seconds 1 }
         if (Get-AgentService) { throw 'Layanan belum terhapus' }
     }
-    foreach ($path in @($health,$key,$exe,$record)) {
+    foreach ($path in @($health,$key,$exe,$record,(Join-Path $state "telemetry-v1.queue"),(Join-Path $state "telemetry-v1.queue.tmp"))) {
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
     }
     if (Test-Path $state) { [IO.Directory]::Delete($state) }
@@ -112,15 +129,26 @@ try {
     }
     @{Boot=Get-BootTime; Online=$online; Hash=$expected[0]} | ConvertTo-Json | Set-Content $record
     Invoke-Agent '--install'
-    $settings = @("AGENT_ID=$AgentId","AGENT_HMAC_KEY_FILE=$key","BACKEND_TELEMETRY_URL=$Endpoint","AGENT_HEALTH_FILE=$health")
+    $settings = @("AGENT_ID=$AgentId","AGENT_HMAC_KEY_FILE=$key","BACKEND_TELEMETRY_URL=$Endpoint","AGENT_HEALTH_FILE=$health","AGENT_BUFFER_DIR=$state")
     if ($BackupEndpoint) { $settings += "BACKEND_TELEMETRY_BACKUP_URL=$BackupEndpoint" }
     New-ItemProperty -Path $reg -Name Environment -PropertyType MultiString -Value $settings | Out-Null
     Invoke-Agent '--start'
     Confirm-Agent $online
+    if (!$online) { $prior = @(Get-BufferedSamples) }
     $first = (Get-AgentService).ProcessId
     Invoke-Agent '--restart'
     Confirm-Agent $online
     if ((Get-AgentService).ProcessId -eq $first) { throw 'PID belum berubah' }
+    if (!$online) {
+        $until = (Get-Date).AddSeconds(35)
+        do {
+            $after = @(Get-BufferedSamples)
+            if ($after.Count -gt $prior.Count) { break }
+            Start-Sleep -Seconds 1
+        } while ((Get-Date) -lt $until)
+        if ($after.Count -le $prior.Count -or $after -cnotcontains $prior[0]) { throw 'Antrean lama tidak dipertahankan' }
+        Write-Host 'PASS antrean offline bertahan setelah restart'
+    }
     Invoke-Agent '--stop'
     if ((Get-AgentService).State -ne 'Stopped' -or (Test-Path $health)) { throw 'Penghentian gagal' }
     Write-Host 'PASS install, start, status, restart, stop'

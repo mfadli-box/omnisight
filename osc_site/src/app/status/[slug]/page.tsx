@@ -1,6 +1,38 @@
 "use client";
+
 import { use, useEffect, useState } from "react";
-type Status = { name?: string; status?: string; monitors?: { name: string; status: string }[]; notice?: string };
-export default function PublicStatus({ params }: { params: Promise<{ slug: string }> }) { const { slug } = use(params); const [data, setData] = useState<Status | null>(null); const [error, setError] = useState(false);
- useEffect(() => { const controller = new AbortController(); async function load() { try { const r = await fetch(`/api/proxy/monitoring/status-page/${encodeURIComponent(slug)}`, { signal: controller.signal, cache: "no-store" }); if (!r.ok) throw new Error(); setData(await r.json()); setError(false); } catch { if (!controller.signal.aborted) setError(true); } } void load(); const timer = setInterval(load, 30000); return () => { controller.abort(); clearInterval(timer); }; }, [slug]);
- return <main className="mx-auto max-w-3xl p-6 sm:p-12"><h1 className="text-3xl font-bold">{data?.name || "Status layanan"}</h1>{error ? <p role="alert" className="mt-6">Status layanan saat ini tidak tersedia.</p> : !data ? <p className="mt-6">Memuat status…</p> : <><div className="my-6 rounded-lg bg-slate-100 p-5 dark:bg-slate-800"><strong>{data.status || "Status tidak diketahui"}</strong>{data.notice && <p>{data.notice}</p>}</div><div className="space-y-3">{data.monitors?.map((m, i) => <div key={`${m.name}-${i}`} className="flex justify-between rounded border p-4"><span>{m.name}</span><span>{m.status}</span></div>)}</div></>}</main>; }
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { apiClient } from "@/lib/api-client";
+
+type Status = { name: string; status: "UP" | "DOWN" | "UNKNOWN" };
+
+function StatusCard({ slug }: { slug: string }) {
+  const [data, setData] = useState<Status | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function load() {
+      const result = await apiClient<Status>("monitoring/status-page/" + encodeURIComponent(slug),
+        { signal: controller.signal }).catch(() => null);
+      if (controller.signal.aborted) return;
+      setData(result);
+      timer = setTimeout(load, 30000);
+    }
+    void load();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [slug]);
+  return <Card className="space-y-4 p-6" aria-live="polite">
+    <h1 className="break-words text-2xl font-semibold">{data?.name ?? "Status layanan"}</h1>
+    {data === undefined ? <p>Memuat status…</p> : !data ? <p role="alert">Status layanan saat ini tidak tersedia.</p> :
+      <Badge className={data.status === "UP" ? "bg-green-500/15" : data.status === "DOWN" ? "bg-red-500/15" : "bg-gray-500/15"}>
+        {data.status === "UNKNOWN" ? "Status belum diketahui" : data.status}
+      </Badge>}
+    <p className="text-sm">Diperbarui setiap 30 detik</p>
+  </Card>;
+}
+
+export default function PublicStatus({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = use(params);
+  return <main className="mx-auto max-w-2xl p-6 sm:p-12"><StatusCard key={slug} slug={slug} /></main>;
+}

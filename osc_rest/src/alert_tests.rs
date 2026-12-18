@@ -157,6 +157,21 @@ async fn alert_postgres_evaluates_both_sources_and_queues_tenant_scoped_notifica
     let west = token(&admin, &security, WEST, ADMIN).await;
     let hq = token(&admin, &security, HQ, ADMIN).await;
 
+    let options = request(
+        &router,
+        Method::GET,
+        "/api/v1/monitoring/alert-options",
+        &west,
+        WEST,
+        Value::Null,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(
+        options,
+        json!({"can_create":true,"can_update":true,"can_export":true})
+    );
+
     let monitor: Uuid = sqlx::query_scalar("INSERT INTO public.dat_monitors
         (company_id, name, type, target_url, interval_sec, timeout_sec)
         VALUES ($1,'Monitor alert','https','https://health.example.test',20,5) RETURNING monitor_id")
@@ -291,6 +306,30 @@ async fn alert_postgres_evaluates_both_sources_and_queues_tenant_scoped_notifica
         .find(|item| item["rule_id"] == rule_id.to_string())
         .unwrap();
     let incident = item["incident_id"].as_str().unwrap();
+    let rule_path = format!("{RULES}/{rule_id}/activation");
+    let channel_path = format!("{CHANNELS}/{channel}/activation");
+    for path in [&rule_path, &channel_path] {
+        request(
+            &router,
+            Method::PUT,
+            path,
+            &hq,
+            HQ,
+            json!({"is_active":false}),
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+    }
+    request(
+        &router,
+        Method::PUT,
+        &rule_path,
+        &west,
+        WEST,
+        json!({"is_active":false}),
+        StatusCode::CONFLICT,
+    )
+    .await;
     let ack_path = format!("{INCIDENTS}/{incident}/acknowledge");
     request(
         &router,
@@ -374,6 +413,24 @@ async fn alert_postgres_evaluates_both_sources_and_queues_tenant_scoped_notifica
         .windows(2)
         .all(|pair| pair[1].1 - pair[0].1 >= TimeDelta::milliseconds(800)));
     deliveries.abort();
+    for (path, resource) in [(&rule_path, rule_id), (&channel_path, channel)] {
+        for active in [true, false, false, true] {
+            request(
+                &router,
+                Method::PUT,
+                path,
+                &west,
+                WEST,
+                json!({"is_active":active}),
+                StatusCode::NO_CONTENT,
+            )
+            .await;
+        }
+        let actions = sqlx::query_scalar::<_,i64>("SELECT count(*) FROM public.log_audit_trail
+            WHERE company_id=$1 AND resource_id=$2 AND action_type IN ('ALERT_RULE_STATUS','ALERT_CHANNEL_STATUS')")
+            .bind(WEST).bind(resource.to_string()).fetch_one(&admin).await.unwrap();
+        assert_eq!(actions, if resource == rule_id { 2 } else { 3 });
+    }
 }
 
 async fn count_incidents(pool: &PgPool, rule: Uuid, status: &str) -> i64 {

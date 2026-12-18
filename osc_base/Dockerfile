@@ -10,6 +10,8 @@ COPY migrations/site-v1.sql /usr/local/share/omnisight/site-v1.sql
 COPY migrations/role-sa-v1.sql /usr/local/share/omnisight/role-sa-v1.sql
 COPY migrations/navigation-v1.sql /usr/local/share/omnisight/navigation-v1.sql
 COPY migrations/agent-identity-v1.sql /usr/local/share/omnisight/agent-identity-v1.sql
+COPY migrations/status-page-v1.sql /usr/local/share/omnisight/status-page-v1.sql
+COPY migrations/alert-management-v1.sql /usr/local/share/omnisight/alert-management-v1.sql
 COPY pg_hba.conf /etc/omnisight/pg_hba.conf
 COPY --chmod=755 900-bootstrap.sh /docker-entrypoint-initdb.d/900-bootstrap.sh
 

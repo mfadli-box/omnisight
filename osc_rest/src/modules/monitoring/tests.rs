@@ -8,10 +8,12 @@ use axum::{
 use chrono::{Duration, Utc};
 use hmac::{Hmac, Mac};
 use osc_rest::{
-    application::{rbac::RbacService, AuthService},
+    application::{rbac::RbacService, use_cases::alert::AlertService, AuthService},
     infrastructure::{
+        connectors::webhook::WebhookConnector,
         hris_client::HrisClientImpl,
         postgres::PgAuthRepository,
+        repositories::alert_repo::AlertRepository,
         repositories::rbac_repo::RbacRepository,
         security::{hmac::AgentKeys, Crypto},
     },
@@ -24,6 +26,7 @@ use osc_rest::{
         telemetry_repository::PgTelemetryRepository,
         telemetry_router_with_monitoring, Receiver,
     },
+    presentation::router::alert_router,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -497,11 +500,16 @@ async fn monitoring_postgres_routes_ingestion_metrics_and_retention() {
         passwords: security.clone(),
     });
     let keys = Arc::new(AgentKeys(Zeroizing::new(KEY.to_vec())));
+    let alerts = Arc::new(AlertService::new(
+        AlertRepository(runtime.clone()),
+        WebhookConnector::new(None, vec![]).unwrap(),
+    ));
     let app = monitoring_router(
         auth.clone(),
         rbac.clone(),
         Arc::new(MonitoringRepository(runtime.clone())),
     )
+    .merge(alert_router(auth.clone(), rbac.clone(), alerts.clone()))
     .merge(telemetry_metrics_router(
         auth,
         rbac,
@@ -720,4 +728,145 @@ async fn monitoring_postgres_routes_ingestion_metrics_and_retention() {
     )
     .await;
     assert_eq!(metrics["check_count"], 3);
+    assert!(metrics["publication"].is_null());
+    let path = format!("{MONITORS}/{monitor}/publication");
+    let body = json!({"publish":true,"label":"Kasir"});
+    request(
+        &app,
+        Method::PUT,
+        &path,
+        &hq,
+        HQ,
+        body.clone(),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    let publication = request(&app, Method::PUT, &path, &west, WEST, body, StatusCode::OK).await;
+    let public = format!(
+        "/api/v1/monitoring/status-page/{}",
+        publication["slug"].as_str().unwrap()
+    );
+    let stale = agent_request(
+        &app,
+        Request::get(&public).body(Body::empty()).unwrap(),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(stale, json!({"name":"Kasir","status":"UNKNOWN"}));
+    let rule = request(&app, Method::POST, "/api/v1/monitoring/alert-rules", &west, WEST,
+        json!({"monitor_id":monitor,"metric_type":"is_up","condition":"eq","threshold_value":0,"duration_sec":0}),
+        StatusCode::CREATED).await;
+    let worker = tokio::spawn(alerts.run());
+    let mut incident_id = None;
+    for (expected, incident_status) in [("DOWN", "TRIGGERED"), ("UP", "RESOLVED")] {
+        let at = Utc::now();
+        let fresh =
+            json!({"checks":[check(json!(monitor),at,if expected=="DOWN" {503}else{200},50)]});
+        agent_request(
+            &agents,
+            machine_request(INGEST, INGEST, &nonce(), &fresh),
+            StatusCode::OK,
+        )
+        .await;
+        let status = agent_request(
+            &app,
+            Request::get(&public).body(Body::empty()).unwrap(),
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(status, json!({"name":"Kasir","status":expected}));
+        let id = tokio::time::timeout(std::time::Duration::from_secs(8), async {
+            loop {
+                let page = request(
+                    &app,
+                    Method::GET,
+                    "/api/v1/monitoring/incidents",
+                    &west,
+                    WEST,
+                    Value::Null,
+                    StatusCode::OK,
+                )
+                .await;
+                if let Some(item) = page["items"].as_array().unwrap().iter().find(|item| {
+                    item["rule_id"] == rule["rule_id"] && item["status"] == incident_status
+                }) {
+                    return item["incident_id"].as_str().unwrap().to_owned();
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            }
+        })
+        .await
+        .expect("expected alert transition for signed check");
+        if let Some(previous) = &incident_id {
+            assert_eq!(previous, &id);
+        } else {
+            let ack = request(
+                &app,
+                Method::POST,
+                &format!("/api/v1/monitoring/incidents/{id}/acknowledge"),
+                &west,
+                WEST,
+                Value::Null,
+                StatusCode::OK,
+            )
+            .await;
+            assert_eq!(ack["status"], "ACKNOWLEDGED");
+            incident_id = Some(id);
+        }
+    }
+    worker.abort();
+    request(
+        &app,
+        Method::PUT,
+        &path,
+        &west,
+        WEST,
+        json!({"publish":false}),
+        StatusCode::OK,
+    )
+    .await;
+    agent_request(
+        &app,
+        Request::get(&public).body(Body::empty()).unwrap(),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+
+    for change in [
+        json!({"target_url":"https://changed.example"}),
+        json!({"is_active":false}),
+    ] {
+        let next = request(
+            &app,
+            Method::PUT,
+            &path,
+            &west,
+            WEST,
+            json!({"publish":true,"label":"Kasir"}),
+            StatusCode::OK,
+        )
+        .await;
+        assert_ne!(publication["slug"], next["slug"]);
+        request(
+            &app,
+            Method::PUT,
+            &format!("{MONITORS}/{monitor}"),
+            &west,
+            WEST,
+            change,
+            StatusCode::OK,
+        )
+        .await;
+        let metrics = request(
+            &app,
+            Method::GET,
+            &metrics_url,
+            &west,
+            WEST,
+            Value::Null,
+            StatusCode::OK,
+        )
+        .await;
+        assert!(metrics["publication"].is_null());
+    }
 }

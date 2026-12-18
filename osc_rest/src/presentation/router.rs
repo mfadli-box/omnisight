@@ -307,6 +307,18 @@ pub fn alert_router(
     let guard = |method, action| guard_permission(&rbac, method, Section::Alerting, action);
     let routes = Router::new()
         .route(
+            "/api/v1/monitoring/alert-rules/{id}/activation",
+            guard(put(alert::set_active), Action::Update).layer(Extension(crate::application::use_cases::alert::AlertResource::Rule)),
+        )
+        .route(
+            "/api/v1/monitoring/notification-channels/{id}/activation",
+            guard(put(alert::set_active), Action::Update).layer(Extension(crate::application::use_cases::alert::AlertResource::Channel)),
+        )
+        .route(
+            "/api/v1/monitoring/alert-options",
+            guard(get(alert::options), Action::View).layer(Extension(rbac.clone())),
+        )
+        .route(
             "/api/v1/monitoring/alert-rules",
             guard(get(alert::rules), Action::View)
                 .merge(guard(post(alert::create_rule), Action::Create)),

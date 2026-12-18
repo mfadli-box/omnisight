@@ -17,6 +17,7 @@ FROM (VALUES
     ('NM01', '/gateway/nginx'),
     ('MS01', '/telemetry'),
     ('MS02', '/monitoring/uptime'),
+    ('MS03', '/monitoring/alerts'),
     ('PM01', '/pam/sessions'),
     ('DM01', '/dms/repository'),
     ('FB01', '/financial/budget')

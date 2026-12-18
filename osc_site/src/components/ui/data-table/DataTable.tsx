@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-table";
 import { DataTableToolbar } from "./DataTableToolbar";
 import { DataTablePagination } from "./DataTablePagination";
+import { CellText } from "./CellText";
 import { TableFrame } from "./TableFrame";
 import styles from "./data-table.module.css";
 
@@ -56,6 +57,9 @@ export function DataTable<T, TValue = unknown>({
 
   const table = useReactTable({
     data, columns,
+    defaultColumn: {
+      cell: ({ renderValue }) => <CellText>{String(renderValue() ?? "")}</CellText>,
+    },
     state: {
       sorting: server?.sorting ?? sorting,
       columnFilters: server?.columnFilters ?? filters,
@@ -94,7 +98,8 @@ export function DataTable<T, TValue = unknown>({
             {group.headers.map((header) => {
               const direction = header.column.getIsSorted();
               const SortIcon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ArrowDownUp;
-              const title = flexRender(header.column.columnDef.header, header.getContext());
+              const label = header.column.columnDef.header;
+              const title = typeof label === "string" ? <CellText>{label}</CellText> : flexRender(label, header.getContext());
               return <th key={header.id} colSpan={header.colSpan} scope={header.colSpan > 1 ? "colgroup" : "col"}
                 aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : undefined}>
                 {!header.isPlaceholder && (header.column.getCanSort()
@@ -116,7 +121,7 @@ export function DataTable<T, TValue = unknown>({
               {flexRender(cell.column.columnDef.cell, cell.getContext())}
             </td>)}</tr>
           )) : <tr><td colSpan={Math.max(1, visibleColumns.length)} className={styles.empty}>
-            {filtered ? "Tidak ada data yang cocok." : emptyMessage}
+            <CellText>{filtered ? "Tidak ada data yang cocok." : emptyMessage}</CellText>
           </td></tr>}
         </tbody>
       </TableFrame>

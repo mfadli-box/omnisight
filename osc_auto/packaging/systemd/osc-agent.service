@@ -8,6 +8,9 @@ Type=notify
 NotifyAccess=main
 User=osc-agent
 DynamicUser=yes
+StateDirectory=osc-agent
+StateDirectoryMode=0700
+Environment=AGENT_BUFFER_DIR=/var/lib/osc-agent
 RuntimeDirectory=osc-agent
 RuntimeDirectoryMode=0750
 Environment=AGENT_HEALTH_FILE=/run/osc-agent/health

@@ -1,5 +1,6 @@
 "use client";
 
+import { CellText } from "@/components/ui/data-table/CellText";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useWorkspaceCompany } from "@/components/layout/workspace-company";
@@ -44,11 +45,11 @@ function RoleDirectory({ company }: { company: Company }) {
   const error = loaded?.version === version && "error" in loaded ? loaded.error : undefined;
   const options = result?.options;
   const columns = useMemo<ColumnDef<Role>[]>(() => [
-    { accessorKey: "role_code", header: "Kode", cell: ({ row }) => <span className={styles.roleCode}>{row.original.role_code}</span> },
-    { accessorKey: "role_name", header: "Nama Role", cell: ({ row }) => <strong>{row.original.role_name}</strong> },
+    { accessorKey: "role_code", header: "Kode", cell: ({ row }) => <span className={styles.roleCode}><CellText>{row.original.role_code}</CellText></span> },
+    { accessorKey: "role_name", header: "Nama Role", cell: ({ row }) => <strong><CellText>{row.original.role_name}</CellText></strong> },
     { id: "scope", header: "Cakupan", accessorFn: (role) => role.company_id ? company.name : "Global",
       cell: ({ row }) => <BadgeScope local={!!row.original.company_id} company={company} /> },
-    { accessorKey: "description", header: "Deskripsi", cell: ({ row }) => row.original.description || "—" },
+    { accessorKey: "description", header: "Deskripsi", cell: ({ row }) => <CellText>{row.original.description || "—"}</CellText> },
     { id: "actions", header: "Tindakan", enableSorting: false, enableColumnFilter: false, enableHiding: false,
       cell: ({ row }) => {
         const role = row.original;

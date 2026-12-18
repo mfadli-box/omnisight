@@ -1,3 +1,4 @@
+import { CellText } from "@/components/ui/data-table/CellText";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Monitor, TvMinimal } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -9,7 +10,7 @@ import styles from "../stores.module.css";
 
 const columns: ColumnDef<Digisign["tv_units"][number]>[] = [
   { accessorKey: "brand", header: "Merek" },
-  { accessorKey: "serial_number", header: "Nomor seri", cell: ({ row }) => <code>{row.original.serial_number}</code> },
+  { accessorKey: "serial_number", header: "Nomor seri", cell: ({ row }) => <code><CellText>{row.original.serial_number}</CellText></code> },
 ];
 
 export function DigisignTab({ data, code, canExport }: { data: Digisign | null; code: string; canExport: boolean }) {

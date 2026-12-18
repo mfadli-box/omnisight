@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { CellText } from "@/components/ui/data-table/CellText";
 import { useWorkspaceCompany } from "@/components/layout/workspace-company";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -50,20 +52,20 @@ function StoreDirectory({ company }: { company: Company }) {
     { accessorKey: "store_code", header: "Kode toko", enableColumnFilter: false, enableMultiSort: false,
       cell: ({ row }) => <Link className={styles.codeLink} href={`/cmdb/stores/${row.original.store_code}`}>{row.original.store_code}</Link> },
     { accessorKey: "store_name", header: "Nama toko", enableMultiSort: false,
-      cell: ({ row }) => <strong>{row.original.store_name}</strong> },
+      cell: ({ row }) => <strong><CellText>{row.original.store_name}</CellText></strong> },
     { id: "area_code", header: "Area / Regional", enableColumnFilter: false, enableMultiSort: false,
       accessorFn: (store) => `${store.area_code} · ${store.area_name}`,
-      cell: ({ row }) => <span className={styles.areaCell}><MapPin size={15} aria-hidden="true" /><span><strong>{row.original.area_code}</strong><small>{row.original.area_name}</small></span></span> },
+      cell: ({ getValue }) => <span className={styles.areaCell}><MapPin size={15} aria-hidden="true" /><CellText>{getValue<string>()}</CellText></span> },
     { accessorKey: "ip_address", header: "Alamat IP", ...displayOnly,
       cell: ({ row }) => <span className={styles.mono}>{row.original.ip_address ?? "—"}</span> },
     { id: "phone", header: "Handphone", ...displayOnly,
       accessorFn: (store) => [store.phone_type, store.phone_number].filter(Boolean).join(" · "),
-      cell: ({ row }) => <><span>{row.original.phone_type ?? "—"}</span>{row.original.phone_number && <small className={styles.subline}>{row.original.phone_number}</small>}</> },
+      cell: ({ getValue }) => <CellText>{getValue<string>() || "—"}</CellText> },
     { accessorKey: "status", header: "Status", enableColumnFilter: false, enableMultiSort: false,
       cell: ({ row }) => <StatusBadge status={row.original.status} /> },
     { id: "actions", header: "Tindakan", ...displayOnly, enableHiding: false,
       cell: ({ row }) => <Dropdown.Root>
-        <Dropdown.Trigger className={styles.iconButton} aria-label={`Tindakan untuk ${row.original.store_code}`}><Ellipsis size={18} /></Dropdown.Trigger>
+        <Dropdown.Trigger asChild><Button variant="ghost" size="icon" aria-label={`Tindakan untuk ${row.original.store_code}`}><Ellipsis size={18} /></Button></Dropdown.Trigger>
         <Dropdown.Portal><Dropdown.Content className="header-menu" align="end" sideOffset={6}>
           <Dropdown.Item asChild><Link href={`/cmdb/stores/${row.original.store_code}`} className="header-menu-item"><Eye size={16} /> Lihat detail</Link></Dropdown.Item>
           {options?.can_update && <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "edit", store: row.original })}><Pencil size={16} /> Edit toko</Dropdown.Item>}
@@ -78,7 +80,7 @@ function StoreDirectory({ company }: { company: Company }) {
     <header className={styles.heading}>
       <div className={styles.pageTitle}><span className={styles.featureIcon}><StoreIcon size={23} aria-hidden="true" /></span>
         <div><h1 id="stores-title">Aset toko</h1><p>{company.name}</p></div></div>
-      {options?.can_create && options.areas.length > 0 && <button className={styles.primary} onClick={() => setDialog({ kind: "create" })}><Plus size={18} /> Tambah toko</button>}
+      {options?.can_create && options.areas.length > 0 && <Button onClick={() => setDialog({ kind: "create" })}><Plus size={18} /> Tambah toko</Button>}
     </header>
     <Card className={styles.tableCard} aria-busy={loading}>
       <div className={styles.filters}>
@@ -100,7 +102,7 @@ function StoreDirectory({ company }: { company: Company }) {
       store={dialog.kind === "edit" ? dialog.store : undefined} onClose={() => setDialog(undefined)} onSaved={(message) => {
         setDialog(undefined); resetPage(); reload(); setToast(message);
       }} />}
-    {failure ? <StoreToast message={failure} error><button className={styles.secondary} onClick={reload}>Coba lagi</button></StoreToast>
+    {failure ? <StoreToast message={failure} error><Button variant="outline" onClick={reload}>Coba lagi</Button></StoreToast>
       : toast && <StoreToast message={toast}><DismissToast onDismiss={() => setToast("")} /></StoreToast>}
   </section>;
 }

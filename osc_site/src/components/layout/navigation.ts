@@ -1,5 +1,5 @@
 import {
-  Activity, Building2, ClipboardCheck, Database, KeyRound, MapPin, Network, Ticket, Users, Waypoints,
+  Activity, BellRing, Building2, ClipboardCheck, Database, KeyRound, MapPin, Network, Ticket, Users, Waypoints,
 } from "lucide-react";
 
 export const navigation = [
@@ -15,6 +15,7 @@ export const navigation = [
     { name: "Reverse Proxy", icon: Network, href: "/gateway/nginx", codes: ["NM01"] },
     { name: "Telemetri", icon: Activity, href: "/telemetry", codes: ["MS01"] },
     { name: "Uptime", icon: Activity, href: "/monitoring/uptime", codes: ["MS02"] },
+    { name: "Peringatan dan Insiden", icon: BellRing, href: "/monitoring/alerts", codes: ["MS03"] },
     { name: "Aset Toko", icon: Database, href: "/cmdb/stores", codes: ["AM05", "CMDB02"] },
     { name: "Sesi PAM", icon: KeyRound, href: "/pam/sessions", codes: ["PM01"] },
   ]},

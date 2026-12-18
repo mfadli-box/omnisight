@@ -138,6 +138,7 @@ pub struct DailyMetrics {
 
 #[derive(Serialize)]
 pub struct MonitorMetrics {
+    pub publication: Option<Publication>,
     pub monitor_id: Uuid,
     pub from_day: NaiveDate,
     pub through_day: NaiveDate,
@@ -224,4 +225,23 @@ fn dns_name(value: &str) -> bool {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
         })
+}
+
+#[derive(Serialize)]
+pub struct Publication {
+    pub slug: Uuid,
+    pub label: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublicationRequest {
+    pub publish: bool,
+    pub label: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct PublicStatus {
+    pub name: String,
+    pub status: String,
 }

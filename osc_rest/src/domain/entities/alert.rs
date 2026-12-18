@@ -195,6 +195,7 @@ impl Event {
 
 #[derive(Debug)]
 pub enum AlertError {
+    OpenIncident,
     Invalid,
     NotFound,
     Conflict,

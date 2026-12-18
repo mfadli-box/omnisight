@@ -176,3 +176,29 @@ func TestProbeDNSLooksUpAddressAndRejectsNXDomain(t *testing.T) {
 		t.Fatal("DNS probe misclassified the AAAA answer or NXDOMAIN")
 	}
 }
+
+func TestHTTPSProbeRecoveryWithTrustedCertificate(t *testing.T) {
+	var status atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(int(status.Load()))
+	}))
+	defer server.Close()
+	target := Target{Kind: "https", URL: server.URL}
+	allowed, _ := json.Marshal([]Target{target})
+	engine, err := New(nil, string(allowed), "", slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.http.CloseIdleConnections()
+	// Gunakan hanya CA milik server uji dengan verifikasi nama host tetap aktif.
+	engine.http.Transport.(*http.Transport).TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	for _, code := range []int{200, 503, 204} {
+		status.Store(int32(code))
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		up, observed := engine.probe(ctx, target)
+		cancel()
+		if up != (code != 503) || observed == nil || *observed != code {
+			t.Fatalf("unexpected HTTPS result for %d", code)
+		}
+	}
+}

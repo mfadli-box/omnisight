@@ -71,4 +71,12 @@ BACKEND_TELEMETRY_BACKUP_URL=https://cadangan.example.org:8443/api/v1/telemetry/
 
 Setiap siklus metrik mencoba utama. Gangguan jaringan atau HTTP 5xx memicu percobaan cadangan. HTTP 429 pada utama memicu retry ke utama. Agen menolak redirect, kredensial dalam URL, query dan fragmen. Kegagalan verifikasi sertifikat atau HTTP 401/403 tidak memicu perpindahan. Probe monitoring dan scheduler tetap memakai jalur semula.
 
-Buffer AES-256-GCM memakai kunci acak per proses. Saat percobaan sementara habis, antrean menyimpan hingga 32 sampel, masing-masing maksimal 128 KiB. Sampel tertua terbuang saat penuh. Setelah pengiriman langsung berhasil, agen mencoba hingga empat sampel tertunda dalam tiga detik. Sampel berusia lebih dari lima menit dalam antrean dilewati. Restart menghilangkan antrean. Sinkronkan waktu mesin. Uji tanpa mengganggu listener produksi dengan [skenario Linux](../osc_docs/test_flows/native_agent_linux.py) atau [paket Windows](../osc_docs/test_flows/windows/README.md).
+## A3 · Antrean telemetri sistem
+
+Tetapkan `AGENT_BUFFER_DIR` ke direktori absolut privat milik satu layanan. Compose menggunakan volume `agent_buffer` di `/var/lib/osc-agent`. Unit systemd baru memakai `StateDirectory=osc-agent`. Pada Windows gunakan folder state dengan hak tulis terbatas ke akun layanan dan administrator. Tanpa pengaturan ini antrean hanya berada di memori dan hilang ketika proses berhenti.
+
+Setelah kegagalan sementara pada seluruh tujuan, agen menyimpan sampai 32 sampel berukuran maksimal 128 KiB per sampel selama lima menit. Agen menulis rekaman AES-256-GCM ke `telemetry-v1.queue` melalui berkas sementara. Kunci diturunkan dari kunci agen dan identitas agen dengan domain terpisah. Rotasi kunci atau perubahan ID membuat antrean lama tidak terbaca. Sinkronkan jam sistem. Saat penuh, sampel tertua dibuang. Sisakan ruang untuk dua salinan antrean ketika penulisan berlangsung.
+
+Setelah sampel langsung berhasil, agen mengirim ulang hingga empat sampel dalam tiga detik menggunakan `sample_id` asli dan nonce baru. REST memeriksa duplikat dan tidak mengganti status terbaru dengan sampel lama. Antrean ini hanya untuk metrik sistem. Hasil probe monitor memakai jalur pengiriman tersendiri.
+
+Uji tanpa mengganggu listener produksi dengan [skenario Linux](../osc_docs/test_flows/native_agent_linux.py) atau [paket Windows](../osc_docs/test_flows/windows/README.md).

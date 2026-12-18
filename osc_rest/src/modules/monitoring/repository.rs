@@ -136,9 +136,19 @@ impl MonitoringRepository {
         .await?
         .ok_or(MonitoringError::NotFound)?;
         let mut monitor = monitor_dto(row)?;
+        let old_target = (monitor.kind.clone(), monitor.target_url.clone());
         monitor.apply_update(request);
         if !monitor.is_valid() {
             return Err(MonitoringError::Invalid);
+        }
+        if !monitor.is_active || old_target.0 != monitor.kind || old_target.1 != monitor.target_url {
+            sqlx::query(
+                "DELETE FROM public.dat_monitor_publication WHERE company_id=$1 AND monitor_id=$2",
+            )
+            .bind(company)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
         }
         sqlx::query(
             "UPDATE public.dat_monitors SET name = $3, type = $4, target_url = $5,
@@ -292,6 +302,10 @@ impl MonitoringRepository {
         if !exists {
             return Err(MonitoringError::NotFound);
         }
+        let publication = sqlx::query_as::<_,(Uuid,String)>(
+            "SELECT slug,label FROM public.dat_monitor_publication WHERE company_id=$1 AND monitor_id=$2")
+            .bind(company).bind(id).fetch_optional(&mut *tx).await?
+            .map(|(slug,label)|super::model::Publication{slug,label});
         let daily = sqlx::query_as::<_, (NaiveDate, i64, i64, i64)>(
             "SELECT day, check_count, up_count, total_response_time_ms FROM public.trx_monitor_daily
              WHERE company_id = $1 AND monitor_id = $2 AND day BETWEEN $3 AND $4 ORDER BY day",
@@ -339,6 +353,7 @@ impl MonitoringRepository {
             })
             .collect();
         Ok(MonitorMetrics {
+            publication,
             monitor_id: id,
             from_day,
             through_day,
@@ -383,4 +398,66 @@ fn monitor_dto(row: sqlx::postgres::PgRow) -> Result<MonitorDTO, sqlx::Error> {
         timeout_sec: row.try_get("timeout_sec")?,
         is_active: row.try_get("is_active")?,
     })
+}
+
+impl MonitoringRepository {
+    pub(crate) async fn public_status(
+        &self,
+        slug: Uuid,
+    ) -> Result<super::model::PublicStatus, MonitoringError> {
+        let (name, status) = sqlx::query_as::<_, (String, String)>(
+            "SELECT label,status FROM public.monitor_public_status($1)",
+        )
+        .bind(slug)
+        .fetch_optional(&self.0)
+        .await?
+        .ok_or(MonitoringError::NotFound)?;
+        Ok(super::model::PublicStatus { name, status })
+    }
+
+    pub(crate) async fn publish(
+        &self,
+        company: Uuid,
+        actor: Uuid,
+        monitor: Uuid,
+        label: Option<&str>,
+    ) -> Result<Option<super::model::Publication>, MonitoringError> {
+        let mut tx = self.scoped(company).await?;
+        let active = sqlx::query_scalar::<_, bool>(
+            "SELECT is_active FROM public.dat_monitors
+            WHERE company_id=$1 AND monitor_id=$2 FOR UPDATE",
+        )
+        .bind(company)
+        .bind(monitor)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(MonitoringError::NotFound)?;
+        let publication = if let Some(label) = label {
+            if !active {
+                return Err(MonitoringError::Invalid);
+            }
+            let slug=sqlx::query_scalar("INSERT INTO public.dat_monitor_publication(company_id,monitor_id,label)
+                VALUES ($1,$2,$3) ON CONFLICT (company_id,monitor_id) DO UPDATE SET label=excluded.label RETURNING slug")
+                .bind(company).bind(monitor).bind(label).fetch_one(&mut *tx).await?;
+            Some(super::model::Publication {
+                slug,
+                label: label.to_owned(),
+            })
+        } else {
+            sqlx::query(
+                "DELETE FROM public.dat_monitor_publication WHERE company_id=$1 AND monitor_id=$2",
+            )
+            .bind(company)
+            .bind(monitor)
+            .execute(&mut *tx)
+            .await?;
+            None
+        };
+        sqlx::query("INSERT INTO public.log_audit_trail(company_id,user_id,module_code,action_type,resource_id,new_state,http_status)
+            VALUES($1,$2,'MS02',$3,$4,jsonb_build_object('published',$5::boolean),200)")
+            .bind(company).bind(actor).bind(if label.is_some() {"STATUS_PUBLISHED"} else {"STATUS_UNPUBLISHED"})
+            .bind(monitor.to_string()).bind(label.is_some()).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(publication)
+    }
 }

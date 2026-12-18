@@ -10,8 +10,12 @@ services:
     pids_limit: 128
     mem_limit: 256m
     tmpfs: ["/tmp:size=16m,mode=1777"]
+    volumes: [agent_buffer:/var/lib/osc-agent]
     environment:
+      AGENT_BUFFER_DIR: /var/lib/osc-agent
       AGENT_ID: ${OMNISIGHT_AGENT_ID:?Tentukan OMNISIGHT_AGENT_ID}
+      AGENT_PROBE_ALLOWLIST: ${OMNISIGHT_PROBE_ALLOWLIST:-}
+      AGENT_PROBE_DNS_SERVER: ${OMNISIGHT_PROBE_DNS_SERVER:-}
       BACKEND_TELEMETRY_URL: ${OMNISIGHT_AGENT_ENDPOINT:?Tentukan URL HTTPS telemetri}
       BACKEND_TELEMETRY_BACKUP_URL: ${OMNISIGHT_AGENT_BACKUP_ENDPOINT:-}
       AGENT_HMAC_KEY_FILE: /run/secrets/hmac_key
@@ -32,6 +36,9 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+volumes:
+  agent_buffer: {}
 
 networks:
   blackbox:

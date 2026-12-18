@@ -1,4 +1,5 @@
 "use client";
+import { CellText } from "@/components/ui/data-table/CellText";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -72,7 +73,7 @@ function Directory({ company }: { company: Company }) {
     { accessorKey: "created_at", header: "Tanggal / waktu", cell: ({ row }) => new Date(row.original.created_at).toLocaleString("id-ID") },
     { accessorKey: "user_id", header: "Pengguna", cell: ({ row }) => row.original.user_id ?? "Sistem" },
     { accessorKey: "resource_id", header: "Resource ID" },
-    { accessorKey: "action_type", header: "Aksi", cell: ({ row }) => <Badge className="bg-[var(--soft)]">{row.original.action_type}</Badge> },
+    { accessorKey: "action_type", header: "Aksi", cell: ({ row }) => <Badge className="bg-[var(--soft)]"><CellText>{row.original.action_type}</CellText></Badge> },
     { accessorKey: "module_code", header: "Modul" }, { accessorKey: "ip_address", header: "Alamat IP" }, { accessorKey: "duration_ms", header: "Durasi (ms)" },
     { id: "detail", header: "Detail", enableSorting: false, enableColumnFilter: false, cell: ({ row }) => <Button variant="outline" onClick={() => { setDetail(null); setDetailError(false); setSelected(row.original.log_id); }}>Lihat perubahan</Button> },
   ], []);

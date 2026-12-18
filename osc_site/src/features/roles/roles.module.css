@@ -43,7 +43,7 @@
 .groupCount { margin-left: auto; font-weight: 400; color: var(--muted); }
 .subCode { display: inline-block; width: 62px; margin-right: 8px; color: var(--muted); }
 .matrix .moduleEmpty { text-align: left; color: var(--muted); padding-left: 28px; }
-.columnHeading { display: grid; justify-items: center; gap: 5px; }
+.columnHeading { display: inline-flex; align-items: center; gap: 5px; }
 .dirty { margin-right: auto; color: var(--muted); font-size: 12px; }
 .toast {
   position: fixed; z-index: 45; inset: auto 18px 18px auto; max-width: calc(100vw - 36px);

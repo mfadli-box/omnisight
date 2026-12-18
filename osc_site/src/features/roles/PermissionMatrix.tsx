@@ -1,5 +1,6 @@
 "use client";
 
+import { CellText } from "@/components/ui/data-table/CellText";
 import { Button } from "@/components/ui/button";
 import { Checkbox as StudioCheckbox } from "@/components/ui/checkbox";
 import { useEffect, useState } from "react";
@@ -140,7 +141,7 @@ function MatrixEditor({ company, role, options, onClose, onSaved, rows }: Props 
                   return updated;
                 })}>
                 <ChevronRight size={17} className={expanded ? styles.expanded : undefined} aria-hidden="true" />
-                <span className={styles.moduleCode}>{module.code}</span> {module.name}
+                <span className={styles.moduleCode}>{module.code}</span> <CellText>{module.name}</CellText>
                 <span className={styles.groupCount}>{module.submodules.length} submodul</span>
               </Button>
             </th></tr>
@@ -153,7 +154,9 @@ function MatrixEditor({ company, role, options, onClose, onSaved, rows }: Props 
               const selection = readonly ? bits : bits & allowed;
               const total = readonly ? allActions : allowed;
               return <tr id={`permission-row-${submodule.id}`} key={submodule.id} hidden={!expanded}>
-                <th scope="row"><span className={styles.subCode}>{submodule.code}</span>{submodule.name}</th>
+                <th scope="row"><CellText formatted={
+                  <><span className={styles.subCode}>{submodule.code}</span>{submodule.name}</>
+                }>{`${submodule.code} ${submodule.name}`}</CellText></th>
                 {actions.map(([key, title, bit]) => <td key={key}>
                   <Checkbox label={`${title} ${submodule.code}`} checked={(bits & bit) !== 0}
                     disabled={!ready || (allowed & bit) === 0}

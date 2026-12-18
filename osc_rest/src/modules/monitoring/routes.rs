@@ -40,11 +40,19 @@ pub fn monitoring_router(
             guard(put(handlers::update), Action::Update),
         )
         .route(
+            "/api/v1/monitoring/monitors/{id}/publication",
+            guard(put(handlers::publication), Action::Update),
+        )
+        .route(
             "/api/v1/monitoring/monitors/{id}/metrics",
             guard(get(handlers::metrics), Action::View),
         );
 
     with_protection(routes, auth.clone())
+        .route(
+            "/api/v1/monitoring/status-page/{slug}",
+            get(handlers::public_status),
+        )
         .layer(Extension(repository))
         .layer(Extension(MetadataOnly))
         .layer(DefaultBodyLimit::max(8 * 1024))

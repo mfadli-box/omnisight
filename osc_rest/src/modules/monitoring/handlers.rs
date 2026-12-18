@@ -169,3 +169,36 @@ fn valid_batch(batch: &Batch, now: chrono::DateTime<Utc>) -> bool {
                 })
         })
 }
+
+pub(crate) async fn publication(
+    Extension(repository): Extension<Arc<MonitoringRepository>>,
+    Extension(tenant): Extension<TenantContext>,
+    Extension(actor): Extension<crate::domain::AuthSession>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<super::model::PublicationRequest>,
+) -> Result<Json<Option<super::model::Publication>>, StatusCode> {
+    let label = input.label.as_deref().unwrap_or_default().trim();
+    if input.publish
+        && (!(1..=80).contains(&label.chars().count()) || label.chars().any(char::is_control))
+    {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok(Json(
+        repository
+            .publish(
+                tenant.company_id,
+                actor.user_id,
+                id,
+                input.publish.then_some(label),
+            )
+            .await?,
+    ))
+}
+
+pub(crate) async fn public_status(
+    Extension(repository): Extension<Arc<MonitoringRepository>>,
+    Path(slug): Path<String>,
+) -> Result<Json<super::model::PublicStatus>, StatusCode> {
+    let id = slug.parse::<Uuid>().map_err(|_| StatusCode::NOT_FOUND)?;
+    Ok(Json(repository.public_status(id).await?))
+}

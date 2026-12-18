@@ -129,3 +129,15 @@ Administrator berizin ubah MS01 dapat mencatat rencana untuk agen aktif di perus
 Respons 204 menandakan pencatatan AGENT_ENDPOINT_PLANNED beserta user_id dan perusahaan di log_audit_trail. Rencana tidak mengubah tujuan agen dari jarak jauh. Terapkan konfigurasi pada host. Riwayat AGENT_ENDPOINT_CHANGED mencatat laporan pertama dan perubahan origin atau peran dari sampel langsung bertanda tangan. Nilai ini berasal dari agen, sehingga tidak membuktikan identitas operator yang mengubah konfigurasi lokal. Bandingkan dengan rencana administrator berdasarkan company_id, resource_id dan waktu. API metrics mengembalikan active_endpoint dan endpoint_role pada inventaris MS01. Klien lama dapat menghasilkan nilai null.
 
 Retry memakai nonce baru dengan sample_id tetap. Kunci baris agen menyerialkan penyimpanan dan pemeriksaan duplikat dalam jendela 15 menit. Sampel buffered memakai collected_at sebagai waktu historis pada trx_agent_telemetry.received_at dengan toleransi usia maksimal tujuh menit. Sampel tersebut tidak mengganti trx_telemetry_latest atau menimbulkan perubahan endpoint. Tidak ada migrasi tambahan.
+
+## Webhook HTTPS MS03
+
+`compose.alerts.yml` adalah overlay opsional untuk REST. Selama tujuan belum tersedia, biarkan overlay di luar stack aktif dan jangan buat kanal. Daftar izin bawaan kosong. Kunci enkripsi lokal berisi 32 byte acak dalam format Base64 dan dipasang hanya saat overlay digunakan. Pertahankan kunci yang sama untuk membaca konfigurasi kanal yang telah dienkripsi.
+
+Setelah ada tujuan yang disetujui, siapkan `OMNISIGHT_ALERT_APPROVED_WEBHOOKS` dalam berkas lingkungan privat sebagai larik pasangan UUID perusahaan dan URL tujuan. Struktur berikut memakai data contoh.
+
+```json
+[["11111111-1111-4111-8111-111111111111","https://hooks.example.org/alerts"]]
+```
+
+Gunakan nama domain HTTPS port 443 tanpa kredensial, parameter kueri, fragmen atau token di URL. Tujuan harus lolos pemeriksaan alamat publik oleh konektor. Sertakan overlay di samping berkas Compose REST, platform dan telemetri. Validasi dengan `docker compose config -q` sebelum menerapkan perubahan. Penambahan kanal melalui halaman Peringatan dan Insiden langsung mengaktifkannya. Pastikan penerima menyetujui pengujian sebelum mengirim notifikasi.

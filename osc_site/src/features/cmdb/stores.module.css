@@ -16,7 +16,6 @@
 .codeLink:hover, .back:hover { text-decoration: underline; }
 .areaCell { display: flex; align-items: start; gap: 7px; min-width: 115px; }
 .areaCell svg { flex: 0 0 auto; margin-top: 2px; color: var(--accent); }
-.areaCell small, .subline { display: block; margin-top: 3px; color: var(--muted); }
 .status { white-space: nowrap; letter-spacing: .02em; }
 .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .online { color: #116747; background: #dff4e9; }
@@ -42,23 +41,11 @@
 .facts dt { color: var(--muted); font-size: 12px; }
 .facts dd { margin: 4px 0 0; overflow-wrap: anywhere; font-weight: 600; }
 .lockNote { display: flex; align-items: center; gap: 8px; }
-.iconButton, .primary, .secondary { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 38px; padding: 8px 11px; border: 1px solid var(--border); border-radius: 7px; color: var(--ink); background: var(--surface); }
-.iconButton { padding: 7px; min-width: 38px; }
-.iconButton:hover, .secondary:hover { background: var(--soft); }
-.primary { background: #087c69; border-color: #087c69; color: #fff; font-weight: 650; }
-.primary:hover { background: #066453; }
-.overlay { position: fixed; inset: 0; z-index: 40; background: #07191788; }
-.dialog { position: fixed; top: 50%; left: 50%; z-index: 41; width: min(545px, calc(100vw - 30px)); max-height: calc(100dvh - 30px); overflow: auto; transform: translate(-50%, -50%); border: 1px solid var(--border); border-radius: 12px; padding: 22px; color: var(--ink); background: var(--surface); box-shadow: 0 18px 55px #0003; }
-.dialog h2 { font-size: 21px; font-weight: 700; }
+.dialog { width: min(545px, calc(100vw - 30px)); }
 .formGrid { display: grid; gap: 12px; border: 0; min-width: 0; margin: 16px 0; padding: 0; }
 .formPair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.label { display: grid; gap: 6px; }
-.label input, .label select { width: 100%; font-weight: 400; }
-.label input[readonly] { background: var(--bg); }
+.formGrid input[readonly] { background: var(--bg); }
 .formActions { justify-content: end; }
-.fieldError, .formError { color: #a43e3e; font-size: 13px; }
-.formError { margin: 0 0 13px; }
-:global(.dark) .fieldError, :global(.dark) .formError { color: #ffc0c1; }
 .toast { position: fixed; z-index: 45; right: 15px; bottom: 15px; max-width: calc(100vw - 30px); display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; color: var(--ink); background: var(--surface); box-shadow: 0 10px 30px #0002; }
 .toast p { color: inherit; }
 .toast > svg { color: var(--accent); flex-shrink: 0; }

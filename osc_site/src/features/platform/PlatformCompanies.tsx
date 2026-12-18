@@ -7,7 +7,7 @@ import { LogOut, Pencil, Plus, UserPlus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { DataTable } from "@/components/ui/data-table";
+import { CellText, DataTable } from "@/components/ui/data-table";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { TextField } from "@/components/ui/input";
@@ -23,7 +23,7 @@ type FieldErrors = Partial<Record<string, string>>;
 
 const companyColumns: ColumnDef<PlatformCompany>[] = [
   { accessorKey: "code", header: "Kode", enableColumnFilter: false,
-    cell: ({ row }) => <code className="platform-company-code">{row.original.code}</code> },
+    cell: ({ row }) => <code className="platform-company-code"><CellText>{row.original.code}</CellText></code> },
   { accessorKey: "name", header: "Nama Perusahaan", enableColumnFilter: false, enableHiding: false },
   {
     id: "status", accessorFn: (company) => company.is_active ? "Aktif" : "Nonaktif", header: "Status",
@@ -61,7 +61,7 @@ export function PlatformCompanies({ companies }: { companies: PlatformCompany[] 
     ...companyColumns,
     {
       id: "actions", header: "Tindakan", enableHiding: false,
-      cell: ({ row: { original: company } }) => <div className="flex flex-wrap gap-2">
+      cell: ({ row: { original: company } }) => <div className="flex gap-2">
         <Button variant="outline" disabled={busy} aria-label={`Edit Perusahaan ${company.name}`}
           onClick={(event) => openDialog(event.currentTarget, { kind: "edit", company })}>
           <Pencil size={15} aria-hidden="true" /> Edit

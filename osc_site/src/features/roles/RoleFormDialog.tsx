@@ -1,5 +1,6 @@
 "use client";
 
+import { CellText } from "@/components/ui/data-table/CellText";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { TextField } from "@/components/ui/input";
@@ -113,5 +114,5 @@ export function RoleFormDialog({ dialog, company, onClose, onSaved }: Props) {
 }
 
 export function BadgeScope({ local, company }: { local: boolean; company: Company }) {
-  return <Badge className={local ? styles.localBadge : styles.globalBadge}>{local ? company.name : "Global"}</Badge>;
+  return <Badge className={local ? styles.localBadge : styles.globalBadge}><CellText>{local ? company.name : "Global"}</CellText></Badge>;
 }
