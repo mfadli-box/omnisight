@@ -65,8 +65,9 @@ impl CmdbRepository {
                 .map_err(db_error)?;
         }
         sqlx::query("SELECT set_config('omnisight.company_id', $1, true),
-                            set_config('omnisight.user_id', $2, true), set_config('omnisight.area_id', '', true)")
-            .bind(actor.company_id.to_string()).bind(actor.user_id.to_string())
+                            set_config('omnisight.user_id', $2, true), set_config('omnisight.area_id', '', true),
+                            set_config('omnisight.section', $3, true)")
+            .bind(actor.company_id.to_string()).bind(actor.user_id.to_string()).bind(section.code())
             .execute(&mut *tx).await.map_err(db_error)?;
         if !matches!(action, Action::View) {
             lock_tenant_writes(&mut tx, actor.company_id).await?;
@@ -79,7 +80,7 @@ impl CmdbRepository {
 }
 
 async fn allow_area(db: &mut PgConnection, company: Uuid, area: Uuid) -> Result<(), RbacError> {
-    let allowed: bool = sqlx::query_scalar("SELECT public.cmdb_area_allowed($1, $2)")
+    let allowed: bool = sqlx::query_scalar("SELECT COALESCE(public.store_area_allowed($1, $2), false)")
         .bind(company)
         .bind(area)
         .fetch_one(db)
@@ -167,12 +168,11 @@ impl CmdbStore for CmdbRepository {
     async fn store_options(&self, actor: AuthSession) -> Result<StoreOptions, RbacError> {
         let mut tx = self.scoped(actor, Section::Stores, Action::View).await?;
         let rows = sqlx::query_as::<_, (Uuid, String, String)>(
-            "SELECT a.id, a.area_code, a.area_name FROM public.trx_user_area_access access
-             JOIN public.dat_area a ON a.company_id = access.company_id AND a.id = access.area_id
-             WHERE access.company_id = $1 AND access.user_id = $2 ORDER BY a.area_code, a.id",
+            "SELECT a.id, a.area_code, a.area_name FROM public.dat_area a
+             WHERE a.company_id = $1 AND public.store_area_allowed(a.company_id, a.id)
+             ORDER BY a.area_code, a.id",
         )
         .bind(actor.company_id)
-        .bind(actor.user_id)
         .fetch_all(&mut *tx)
         .await
         .map_err(db_error)?;

@@ -158,3 +158,13 @@ func (adapter) Control(action string) error {
 		return fmt.Errorf("unknown service action")
 	}
 }
+
+func RuntimeMode() string {
+	if os.Getenv("NOTIFY_SOCKET") != "" {
+		return "systemd"
+	}
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		return "container"
+	}
+	return "process"
+}

@@ -37,12 +37,12 @@ function StoreDetail({ company, code }: { company: Company; code: string }) {
     <Link className={styles.back} href="/cmdb/stores"><ArrowLeft size={17} aria-hidden="true" /> Kembali ke aset toko</Link>
     {!response && <StoreSkeleton message="Memuat detail toko" />}
     {response?.error && <>
-      <header className="studio-section-heading studio-dashboard-heading"><div><h1>{code}</h1><p>Detail toko tidak tersedia.</p></div></header>
+      <header className="studio-section-heading studio-dashboard-heading"><div><h1 className="normal-case">{code}</h1><p>Detail toko tidak tersedia.</p></div></header>
       <StoreToast message={response.error} error><Button variant="outline" onClick={() => setRevision((value) => value + 1)}>Coba lagi</Button></StoreToast>
     </>}
     {detail && <>
       <header className="studio-section-heading studio-dashboard-heading">
-        <div><h1>{detail.store_name}</h1><p>{detail.store_code} · {company.name}</p></div>
+        <div><h1 className="normal-case">{detail.store_name}</h1><p>{detail.store_code} · {company.name}</p></div>
         <div className={styles.headerFacts}>
           <span><MapPin size={16} aria-hidden="true" /> {detail.area_code} · {detail.area_name}</span>
           <span><EthernetPort size={16} aria-hidden="true" /> <code>{detail.ip_address ?? "—"}</code></span>

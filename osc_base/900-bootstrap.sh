@@ -17,6 +17,7 @@ OMNISIGHT_RUNTIME_PASSWORD="$runtime_password" \
         --file /usr/local/share/omnisight/status-page-v1.sql \
         --file /usr/local/share/omnisight/alert-management-v1.sql \
         --file /usr/local/share/omnisight/blacklist-archive-v1.sql \
+        --file /usr/local/share/omnisight/area-access-v1.sql \
         --file /usr/local/share/omnisight/agent-identity-v1.sql --file - <<'SQL'
 \getenv runtime_password OMNISIGHT_RUNTIME_PASSWORD
 ALTER ROLE omnisight_user PASSWORD :'runtime_password';

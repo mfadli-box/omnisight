@@ -15,6 +15,7 @@ pub struct AuthenticatedSample<'a> {
     pub agent_id: &'a str,
     pub identity: AgentIdentity,
     pub nonce: String,
+    pub sent_at: i64,
     pub expires_at: i64,
 }
 
@@ -69,11 +70,28 @@ impl IngestTelemetryUseCase {
         if fields.get("agent_id").and_then(Value::as_str) != Some(sample.agent_id) {
             return Err(IngestError::InvalidPayload);
         }
+        if fields.contains_key("event") {
+            if !validate_metrics
+                || fields.len() != 3
+                || fields.get("event").and_then(Value::as_str) != Some("uninstall")
+                || !fields
+                    .get("deployment")
+                    .and_then(Value::as_str)
+                    .is_some_and(valid_deployment)
+            {
+                return Err(IngestError::InvalidPayload);
+            }
+            return self.0.record(sample, &Value::Object(fields)).await;
+        }
         // Atribusi tenant berasal dari registry.
         fields.remove("company_id");
         fields.remove("area_id");
         fields.remove("server_id");
         validate_delivery(&fields)?;
+        fields.insert(
+            "clock_offset_seconds".into(),
+            Value::from(sample.sent_at - chrono::Utc::now().timestamp()),
+        );
         let payload = Value::Object(fields);
         if validate_metrics {
             let metrics =
@@ -114,10 +132,48 @@ pub(super) fn valid_origin(origin: &str) -> bool {
         && !origin.chars().any(char::is_control)
 }
 
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct AgentInfo {
+    version: String,
+    mode: String,
+    primary: String,
+    secondary: Option<String>,
+    deployment: Option<String>,
+}
+
+fn valid_version(s: &str) -> bool {
+    (2..=32).contains(&s.len())
+        && s.starts_with('A')
+        && s[1..]
+            .split('.')
+            .all(|x| !x.is_empty() && x.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn valid_deployment(marker: &str) -> bool {
+    match marker.split(':').collect::<Vec<_>>().as_slice() {
+        ["install", id] => Uuid::parse_str(id).is_ok(),
+        ["upgrade", id, prior] => Uuid::parse_str(id).is_ok() && valid_version(prior),
+        _ => false,
+    }
+}
+
 fn validate_delivery(fields: &Map<String, Value>) -> Result<(), IngestError> {
-    if !["active_endpoint", "endpoint_role", "sample_id", "buffered"]
-        .iter()
-        .any(|k| fields.contains_key(*k))
+    if fields.get("queue_depth").is_some_and(|v| {
+        !matches!(v.as_u64(), Some(0..=86400)) || fields.get("buffered") == Some(&Value::Bool(true))
+    }) {
+        return Err(IngestError::InvalidPayload);
+    }
+    if ![
+        "agent_info",
+        "queue_depth",
+        "active_endpoint",
+        "endpoint_role",
+        "sample_id",
+        "buffered",
+    ]
+    .iter()
+    .any(|k| fields.contains_key(*k))
     {
         return Ok(());
     }
@@ -128,6 +184,29 @@ fn validate_delivery(fields: &Map<String, Value>) -> Result<(), IngestError> {
             .ok_or(IngestError::InvalidPayload)
     };
     let origin = text("active_endpoint")?;
+    if let Some(raw) = fields.get("agent_info") {
+        let info = AgentInfo::deserialize(raw).map_err(|_| IngestError::InvalidPayload)?;
+        if !valid_version(&info.version)
+            || !info.deployment.as_deref().is_none_or(valid_deployment)
+            || !matches!(
+                info.mode.as_str(),
+                "windows_service" | "systemd" | "container" | "process"
+            )
+            || !valid_origin(&info.primary)
+            || info.secondary.as_deref().is_some_and(|u| {
+                !valid_origin(u)
+                    || reqwest::Url::parse(u).ok() == reqwest::Url::parse(&info.primary).ok()
+            })
+            || fields.get("buffered") == Some(&Value::Bool(true))
+            || match text("endpoint_role")? {
+                "primary" => origin != info.primary,
+                "secondary" => Some(origin) != info.secondary.as_deref(),
+                _ => true,
+            }
+        {
+            return Err(IngestError::InvalidPayload);
+        }
+    }
     if !valid_origin(origin)
         || !matches!(text("endpoint_role")?, "primary" | "secondary")
         || Uuid::parse_str(text("sample_id")?).is_err()

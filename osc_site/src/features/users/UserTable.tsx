@@ -5,7 +5,7 @@ import { useWorkspaceCompany } from "@/components/layout/workspace-company";
 import { useEffect, useMemo, useState } from "react";
 import type { ColumnDef, PaginationState, SortingState } from "@tanstack/react-table";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
-import { Check, Ellipsis, KeyRound, Pencil, Plus, Power, X } from "lucide-react";
+import { Check, Ellipsis, KeyRound, MapPin, Pencil, Plus, Power, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -20,6 +20,7 @@ import {
   type UserOptions, type UserPage, type UserRecord, type UserStatus,
 } from "@/features/users/schema";
 import { useCompanyStore } from "@/store/useCompanyStore";
+import { AreaAccessDialog } from "./AreaAccessDialog";
 import { UserFormDialog, type UserDialog } from "./UserFormDialog";
 import styles from "./users.module.css";
 
@@ -40,6 +41,7 @@ function Directory({ company }: { company: Company }) {
   const [response, setResponse] = useState<Load<UserPage>>();
   const [optionResponse, setOptionResponse] = useState<Load<UserOptions>>();
   const [dialog, setDialog] = useState<UserDialog | null>(null);
+  const [areaUser, setAreaUser] = useState<UserRecord | null>(null);
   const [toast, setToast] = useState("");
   const order = sorting[0];
   const params = new URLSearchParams({
@@ -115,24 +117,33 @@ function Directory({ company }: { company: Company }) {
       { id: "roles", header: "Akses Role", ...displayOnly,
         accessorFn: (user) => user.role_assignments.map((entry) => roleLabels.get(entry.role_id) ?? "Role terdaftar").join(", ") || "—" },
     ];
-    if (options?.can_update) result.push({
+    if (options?.can_update || options?.can_view_area_access) result.push({
       id: "actions", header: "Tindakan", ...displayOnly, enableHiding: false,
-      cell: ({ row }) => <Dropdown.Root>
-        <Dropdown.Trigger asChild>
-          <Button variant="outline" size="icon" aria-label={`Tindakan untuk ${row.original.username}`}><Ellipsis size={18} aria-hidden="true" /></Button>
-        </Dropdown.Trigger>
-        <Dropdown.Portal><Dropdown.Content className="header-menu" align="end" sideOffset={5}>
-          <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "edit", user: row.original })}>
-            <Pencil size={16} aria-hidden="true" /> Edit Pengguna
-          </Dropdown.Item>
-          <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "password", user: row.original })}>
-            <KeyRound size={16} aria-hidden="true" /> Reset Kata Sandi Lokal
-          </Dropdown.Item>
-          <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "status", user: row.original })}>
-            <Power size={16} aria-hidden="true" /> {row.original.status === "ACTIVE" ? "Non-Aktifkan" : "Aktifkan"}
-          </Dropdown.Item>
-        </Dropdown.Content></Dropdown.Portal>
-      </Dropdown.Root>,
+      cell: ({ row }) => {
+        const showAreas = options.can_view_area_access && row.original.user_id !== options.actor_id;
+        if (!showAreas && !options.can_update) return null;
+        return <Dropdown.Root>
+          <Dropdown.Trigger asChild>
+            <Button variant="outline" size="icon" aria-label={`Tindakan untuk ${row.original.username}`}><Ellipsis size={18} aria-hidden="true" /></Button>
+          </Dropdown.Trigger>
+          <Dropdown.Portal><Dropdown.Content className="header-menu" align="end" sideOffset={5}>
+            {showAreas && <Dropdown.Item className="header-menu-item" onSelect={() => setAreaUser(row.original)}>
+              <MapPin size={16} aria-hidden="true" /> Akses Area
+            </Dropdown.Item>}
+            {options.can_update && <>
+              <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "edit", user: row.original })}>
+                <Pencil size={16} aria-hidden="true" /> Edit Pengguna
+              </Dropdown.Item>
+              <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "password", user: row.original })}>
+                <KeyRound size={16} aria-hidden="true" /> Reset Kata Sandi Lokal
+              </Dropdown.Item>
+              <Dropdown.Item className="header-menu-item" onSelect={() => setDialog({ kind: "status", user: row.original })}>
+                <Power size={16} aria-hidden="true" /> {row.original.status === "ACTIVE" ? "Non-Aktifkan" : "Aktifkan"}
+              </Dropdown.Item>
+            </>}
+          </Dropdown.Content></Dropdown.Portal>
+        </Dropdown.Root>;
+      },
     });
     return result;
   }, [company.name, options]);
@@ -183,6 +194,10 @@ function Directory({ company }: { company: Company }) {
         </div>
       </>}
     </Card>
+    {areaUser && options && <AreaAccessDialog user={areaUser} company={company} editable={options.can_manage_area_access}
+      close={() => setAreaUser(null)} saved={() => {
+        setAreaUser(null); setToast("Akses area berhasil diperbarui."); setRefresh((value) => value + 1);
+      }} />}
     {dialog && options && <UserFormDialog dialog={dialog} company={company} options={options}
       onClose={() => setDialog(null)} onSaved={(message) => {
         setDialog(null); setToast(message); setRefresh((value) => value + 1);

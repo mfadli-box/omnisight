@@ -20,3 +20,6 @@
 !migrations/
 !migrations/*.sql
 !900-runtime-role.sh
+!installers/
+!installers/NorthAxisAgent-A3.6-Setup-Windows-x64.zip
+!installers/NorthAxisAgent-A3.6-Setup-Linux-x64.zip

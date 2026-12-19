@@ -16,15 +16,31 @@ import time
 UNIT = "osc-agent.service"
 BINARY = Path("/usr/local/bin/osc-agent")
 CONFIG = Path("/etc/omnisight")
+STATE = Path("/var/lib/osc-agent")
+PRIVATE = Path("/var/lib/private/osc-agent")
+QUEUE = STATE / "telemetry-v1.queue"
 
 
 def run(*args):
     return subprocess.check_output(args, text=True, timeout=45).strip()
 
 
+def wait_for_queue(minimum):
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        if QUEUE.exists():
+            records = json.loads(QUEUE.read_bytes())
+            if QUEUE.stat().st_mode & 0o077 or not isinstance(records, list):
+                raise RuntimeError("Antrean tidak privat atau format salah")
+            if len(records) >= minimum:
+                return records
+        time.sleep(.2)
+    raise RuntimeError("Antrean tidak bertambah")
+
+
 def main(source):
     if (run("systemctl", "show", UNIT, "-p", "LoadState", "--value") != "not-found"
-            or BINARY.exists() or BINARY.is_symlink() or CONFIG.exists()):
+            or any(p.exists() or p.is_symlink() for p in (BINARY, CONFIG, STATE, PRIVATE))):
         raise RuntimeError("Gunakan host kosong tanpa instalasi OmniSight native")
     key = secrets.token_hex(32).encode()
     received = threading.Event()
@@ -33,6 +49,11 @@ def main(source):
     fallback = threading.Event()
     replayed = threading.Event()
     both_down = threading.Event()
+    unavailable = set()
+    accepted_ids = set()
+    nonces = set()
+    duplicate = threading.Event()
+    lock = threading.Lock()
 
     class Receiver(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -45,11 +66,24 @@ def main(source):
             expected = hmac.new(key, signed.encode(), hashlib.sha256).hexdigest()
             valid = (self.headers["X-Agent-ID"] == "a2-test"
                      and hmac.compare_digest(expected, self.headers["X-Signature"]))
+            nonce = self.headers["X-Agent-Nonce"]
+            canonical = "\n".join(("v1", "a2-test", "POST", self.path, self.headers["X-Agent-Timestamp"],
+                                    nonce, hashlib.sha256(body).hexdigest()))
+            auth = "HMAC-SHA256 " + hmac.new(key, canonical.encode(), hashlib.sha256).hexdigest()
+            valid = valid and hmac.compare_digest(auth, self.headers["Authorization"])
+            with lock:
+                if nonce in nonces:
+                    duplicate.set()
+                nonces.add(nonce)
             data = json.loads(body)
+            sample = data["sample_id"]
             backup = self.server is secondary
             valid = valid and data.get("endpoint_role") == ("secondary" if backup else "primary")
             valid = valid and data.get("active_endpoint") == f"https://127.0.0.1:{self.server.server_port}"
             if valid and (both_down.is_set() or (outage.is_set() and not backup)):
+                if backup:
+                    with lock:
+                        unavailable.add(sample)
                 self.send_response(503)
                 self.end_headers()
                 return
@@ -57,6 +91,10 @@ def main(source):
             self.send_response(204 if accepted else 403)
             self.end_headers()
             if accepted:
+                with lock:
+                    if sample in accepted_ids:
+                        duplicate.set()
+                    accepted_ids.add(sample)
                 if data.get("buffered"):
                     replayed.set()
                 elif backup:
@@ -114,17 +152,38 @@ def main(source):
             if not fallback.wait(15):
                 raise RuntimeError("Tidak ada sampel cadangan")
             both_down.set()
-            time.sleep(5)
+            wait_for_queue(1)
             outage.clear()
             both_down.clear()
             delivery()
             if not replayed.wait(12) or pid() != old:
                 raise RuntimeError("Pemulihan atau pengiriman buffer gagal")
             print("PASS utama, cadangan, gangguan kedua listener, pemulihan dan buffer")
+            both_down.set()
+            before = wait_for_queue(1)
+            with lock:
+                pending = unavailable - accepted_ids
+            if not pending:
+                raise RuntimeError("Identitas sampel gangguan tidak ditemukan")
             run(BINARY, "--restart")
-            delivery()
             if pid() == old:
                 raise RuntimeError("Proses tidak berganti")
+            after = wait_for_queue(len(before) + 1)
+            if after[:len(before)] != before:
+                raise RuntimeError("Antrean sebelum restart hilang")
+            replayed.clear()
+            both_down.clear()
+            delivery()
+            if not replayed.wait(12):
+                raise RuntimeError("Pengiriman ulang setelah restart gagal")
+            for _ in range(60):
+                if not QUEUE.exists():
+                    break
+                time.sleep(.2)
+            with lock:
+                if QUEUE.exists() or duplicate.is_set() or not pending.issubset(accepted_ids):
+                    raise RuntimeError("Antrean tersisa, sampel hilang atau pengiriman ganda")
+            print("PASS antrean privat lintas restart systemd, sample_id dan nonce unik")
             run(BINARY, "--stop")
             if pid() or Path("/run/osc-agent/health").exists():
                 raise RuntimeError("Proses atau penanda masih ada")
@@ -144,6 +203,11 @@ def main(source):
             secondary.shutdown()
             if installed:
                 run(BINARY, "--uninstall")
+                if STATE.is_symlink() and STATE.resolve() == PRIVATE:
+                    STATE.unlink()
+                if PRIVATE.is_dir():
+                    (PRIVATE / QUEUE.name).unlink(missing_ok=True)
+                    PRIVATE.rmdir()
                 if BINARY.read_bytes() == source.read_bytes():
                     BINARY.unlink()
             for name in ("agent.env", "ca.crt", "hmac_key"):

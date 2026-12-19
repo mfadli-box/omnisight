@@ -202,8 +202,11 @@ async fn audit_middleware(
 }
 
 fn classify(method: &Method, route: &str) -> Option<(&'static str, &'static str)> {
-    // Perubahan kredensial agen dicatat dalam transaksi yang sama di PostgreSQL.
-    if route == "/api/v1/telemetry/agents" || route.starts_with("/api/v1/telemetry/agents/") {
+    // Perubahan akses area dan kredensial agen dicatat dalam transaksi yang sama di PostgreSQL.
+    if route == "/api/v1/users/{id}/area-access"
+        || route == "/api/v1/telemetry/agents"
+        || route.starts_with("/api/v1/telemetry/agents/")
+    {
         return None;
     }
     let action = match *method {

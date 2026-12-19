@@ -23,7 +23,7 @@ function StatusCard({ slug }: { slug: string }) {
     return () => { controller.abort(); clearTimeout(timer); };
   }, [slug]);
   return <Card className="space-y-4 p-6" aria-live="polite">
-    <header className="studio-section-heading studio-dashboard-heading"><h1>{data?.name ?? "Status layanan"}</h1></header>
+    <header className="studio-section-heading studio-dashboard-heading"><h1 className="normal-case">{data?.name ?? "Status Layanan"}</h1></header>
     {data === undefined ? <p>Memuat status…</p> : !data ? <p role="alert">Status layanan saat ini tidak tersedia.</p> :
       <Badge className={data.status === "UP" ? "bg-green-500/15" : data.status === "DOWN" ? "bg-red-500/15" : "bg-gray-500/15"}>
         {data.status === "UNKNOWN" ? "Status belum diketahui" : data.status}

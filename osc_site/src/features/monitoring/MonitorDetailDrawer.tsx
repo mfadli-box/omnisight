@@ -55,7 +55,7 @@ export function MonitorDetailDrawer(props: Props) {
   const { monitor, metrics, close } = props;
   return <Dialog open onOpenChange={open => { if (!open) close(); }}>
     <DialogContent className="space-y-4 break-words">
-      <DialogTitle>{monitor.name}</DialogTitle>
+      <DialogTitle className="normal-case">{monitor.name}</DialogTitle>
       <DialogDescription>{monitor.target_url} · Interval {monitor.interval_sec} detik · Timeout {monitor.timeout_sec} detik</DialogDescription>
       {metrics ? <>
         <h3 className="font-semibold">Ketersediaan 30 hari</h3>

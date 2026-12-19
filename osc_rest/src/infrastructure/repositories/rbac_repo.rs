@@ -55,7 +55,7 @@ fn db_error(error: sqlx::Error) -> RbacError {
         .and_then(|error| error.code())
         .as_deref()
     {
-        Some("23505") => RbacError::Conflict,
+        Some("23505" | "40001") => RbacError::Conflict,
         Some("23502" | "23503" | "23514" | "22P02") => RbacError::Invalid,
         Some("42501") => RbacError::Forbidden,
         _ => {
@@ -168,6 +168,45 @@ impl RbacRepository {
             .execute(&mut *tx)
             .await
             .map_err(db_error)?;
+        Ok(tx)
+    }
+
+    async fn area_transaction(
+        &self,
+        actor: AuthSession,
+        target: Uuid,
+        action: Action,
+    ) -> Result<Transaction<'_, Postgres>, RbacError> {
+        if actor.user_id == target {
+            return Err(RbacError::Forbidden);
+        }
+        let mut tx = self.writable(actor, Section::AreaAccess, action).await?;
+        if !permission(
+            &mut tx,
+            actor.user_id,
+            actor.company_id,
+            Section::Users,
+            Action::View,
+        )
+        .await?
+            || !permission(
+                &mut tx,
+                actor.user_id,
+                actor.company_id,
+                Section::AreaAccess,
+                Action::View,
+            )
+            .await?
+        {
+            return Err(RbacError::Forbidden);
+        }
+        ensure_member(&mut tx, actor.company_id, target).await?;
+        protect_platform_user(&mut tx, actor, target).await?;
+        let ceiling = user_permissions(&mut tx, actor.company_id, actor.user_id).await?;
+        within_ceiling(
+            &ceiling,
+            user_permissions(&mut tx, actor.company_id, target).await?,
+        )?;
         Ok(tx)
     }
 
@@ -323,11 +362,17 @@ async fn set_roles(
     ceiling: &PermissionSet,
 ) -> Result<(), RbacError> {
     let available: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM public.dat_role WHERE id = ANY($1::uuid[])
-         AND (company_id = $2 OR company_id IS NULL)",
+        "SELECT count(*) FROM public.dat_role r WHERE r.id = ANY($1::uuid[])
+         AND (r.company_id = $2 OR r.company_id IS NULL)
+         AND (r.company_id IS NOT NULL OR r.code NOT IN ('SA','CA') OR EXISTS (
+             SELECT FROM public.trx_user_company_role x JOIN public.dat_role granted ON granted.id=x.role_id
+             WHERE x.company_id=$2 AND x.user_id=$3 AND x.is_active AND granted.company_id IS NULL
+               AND (granted.code='SA' OR granted.id=r.id)
+         ))",
     )
     .bind(roles)
     .bind(actor.company_id)
+    .bind(actor.user_id)
     .fetch_one(&mut *db)
     .await
     .map_err(db_error)?;
@@ -542,8 +587,28 @@ impl RbacStore for RbacRepository {
             Action::Export,
         )
         .await?;
+        let can_view_area_access = permission(
+            &mut tx,
+            actor.user_id,
+            actor.company_id,
+            Section::AreaAccess,
+            Action::View,
+        )
+        .await?;
+        let can_manage_area_access = can_view_area_access
+            && permission(
+                &mut tx,
+                actor.user_id,
+                actor.company_id,
+                Section::AreaAccess,
+                Action::Update,
+            )
+            .await?;
         tx.commit().await.map_err(db_error)?;
         Ok(UserFormOptions {
+            actor_id: actor.user_id,
+            can_view_area_access,
+            can_manage_area_access,
             areas: areas
                 .into_iter()
                 .map(|(id, name)| AreaOption { id, name })
@@ -553,6 +618,55 @@ impl RbacStore for RbacRepository {
             can_update,
             can_export,
         })
+    }
+
+    async fn area_access(
+        &self,
+        actor: AuthSession,
+        target: Uuid,
+    ) -> Result<Vec<DelegableArea>, RbacError> {
+        let mut tx = self.area_transaction(actor, target, Action::View).await?;
+        let rows = sqlx::query_as::<_, (Uuid, String, String, bool, bool, bool)>(
+            "SELECT id, code, name, active, assigned, active AND public.store_ho($3,code)
+             FROM public.delegable_areas($1,$2) ORDER BY name,code",
+        )
+        .bind(actor.user_id)
+        .bind(target)
+        .bind(actor.company_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        tx.commit().await.map_err(db_error)?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, code, name, active, assigned, all_stores)| DelegableArea {
+                id,
+                code,
+                name,
+                active,
+                assigned,
+                all_stores,
+            })
+            .collect())
+    }
+
+    async fn change_area_access(
+        &self,
+        actor: AuthSession,
+        target: Uuid,
+        change: AreaAccessChange,
+    ) -> Result<(), RbacError> {
+        let mut tx = self.area_transaction(actor, target, Action::Update).await?;
+        sqlx::query("SELECT public.change_area_access($1,$2,$3,$4,$5)")
+            .bind(actor.user_id)
+            .bind(actor.id)
+            .bind(target)
+            .bind(change.add)
+            .bind(change.remove)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        tx.commit().await.map_err(db_error)
     }
 
     async fn create_user(&self, actor: AuthSession, user: NewUser) -> Result<UserDTO, RbacError> {

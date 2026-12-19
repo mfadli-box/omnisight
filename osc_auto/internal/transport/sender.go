@@ -15,27 +15,46 @@ import (
 	"omnisight/osc_auto/internal/security"
 )
 
+const Version = "A3.6"
+
 var errThrottled = errors.New("telemetry endpoint returned HTTP 429")
 
+type agentInfo struct {
+	Version    string `json:"version"`
+	Mode       string `json:"mode"`
+	Primary    string `json:"primary"`
+	Secondary  string `json:"secondary,omitempty"`
+	Deployment string `json:"deployment,omitempty"`
+}
+
 type report struct {
+	AgentInfo *agentInfo `json:"agent_info,omitempty"`
 	collector.SystemMetricsPayload
 	SampleID       string `json:"sample_id"`
 	ActiveEndpoint string `json:"active_endpoint,omitempty"`
 	EndpointRole   string `json:"endpoint_role,omitempty"`
+	QueueDepth     *int   `json:"queue_depth,omitempty"`
 	Buffered       bool   `json:"buffered,omitempty"`
 }
 
 type entry struct {
 	data    []byte
 	expires time.Time
+	part    int
 }
 type backlog struct {
 	cipher.AEAD
 	items []entry
 	path  string
+	used  int
+	dirty map[int]bool
 }
 
 func (b *backlog) push(body []byte) error {
+	return b.enqueue(body, time.Now())
+}
+
+func (b *backlog) enqueue(body []byte, at time.Time) error {
 	if len(body) > maxBody {
 		return errors.New("sample exceeds buffer limit")
 	}
@@ -52,15 +71,20 @@ func (b *backlog) push(body []byte) error {
 			return err
 		}
 	}
-	now := time.Now()
-	for len(b.items) > 0 && !b.items[0].expires.After(now) {
-		b.items = b.items[1:]
+	b.expire(time.Now())
+	part, count, size := 0, 0, 0
+	if n := len(b.items); n > 0 {
+		part = b.items[n-1].part
+		for i := n - 1; i >= 0 && b.items[i].part == part; i-- {
+			count++
+			size += b.items[i].cost()
+		}
 	}
-	if len(b.items) >= maxSamples {
-		b.items = b.items[1:]
-		slog.Warn("telemetry queue full, oldest sample dropped")
+	item := entry{b.Seal(nil, nil, body, nil), at.Add(maxAge), part}
+	if count >= pageSamples || size+item.cost() > pageBytes {
+		item.part++
 	}
-	b.items = append(b.items, entry{b.Seal(nil, nil, body, nil), now.Add(maxAge)})
+	b.appendItem(item)
 	return b.save()
 }
 
@@ -69,6 +93,16 @@ func (c *Client) deliver(ctx context.Context, endpoint *url.URL, r report) (bool
 	r.EndpointRole = "primary"
 	if endpoint == c.secondary {
 		r.EndpointRole = "secondary"
+	}
+	if !r.Buffered {
+		depth := len(c.pending.items)
+		r.QueueDepth = &depth
+		if c.RuntimeMode != "" {
+			r.AgentInfo = &agentInfo{Version: Version, Mode: c.RuntimeMode, Deployment: c.Deployment, Primary: "https://" + c.Endpoint.Host}
+			if c.secondary != nil {
+				r.AgentInfo.Secondary = "https://" + c.secondary.Host
+			}
+		}
 	}
 	body, err := json.Marshal(r)
 	if err != nil {
@@ -95,6 +129,7 @@ func (c *Client) SendTelemetry(ctx context.Context, payload collector.SystemMetr
 		payload.CollectedAt = time.Now().UTC()
 	}
 	r := report{SystemMetricsPayload: payload, SampleID: id}
+	c.pending.expire(time.Now())
 	endpoint := c.Endpoint
 	for attempt := 0; attempt < 4; attempt++ {
 		retry, sendErr := c.deliver(ctx, endpoint, r)
@@ -124,7 +159,7 @@ func (c *Client) SendTelemetry(ctx context.Context, payload collector.SystemMetr
 func (c *Client) queue(r report, cause error) error {
 	body, err := json.Marshal(r)
 	if err == nil {
-		err = c.pending.push(body)
+		err = c.pending.enqueue(body, r.CollectedAt)
 	}
 	return errors.Join(cause, err)
 }
@@ -134,15 +169,15 @@ func (c *Client) flush(parent context.Context, endpoint *url.URL) {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
 	b := &c.pending
-	before := len(b.items)
+
 	defer func() {
-		if len(b.items) != before {
+		if len(b.dirty) > 0 {
 			if err := b.save(); err != nil {
 				slog.Warn("telemetry buffer checkpoint failed", "error", err)
 			}
 		}
 	}()
-	for sent := 0; len(b.items) > 0 && sent < 4 && ctx.Err() == nil; {
+	for sent := 0; len(b.items) > 0 && sent < 16 && ctx.Err() == nil; {
 		item := b.items[0]
 		if time.Now().Before(item.expires) {
 			raw, err := b.Open(nil, nil, item.data, nil)
@@ -159,7 +194,23 @@ func (c *Client) flush(parent context.Context, endpoint *url.URL) {
 				sent++
 			}
 		}
-		b.items[0] = entry{}
-		b.items = b.items[1:]
+		b.dropFirst()
 	}
+}
+
+// ReportUninstall is called by the local installer only after service removal.
+// The event uses the current deployment marker and never enters the metrics queue.
+func (c *Client) ReportUninstall(ctx context.Context, deployment string) error {
+	if deployment == "" {
+		return errors.New("missing deployment marker")
+	}
+	body, err := json.Marshal(map[string]string{"agent_id": c.AgentID, "event": "uninstall", "deployment": deployment})
+	if err != nil {
+		return err
+	}
+	retry, err := c.post(ctx, c.Endpoint, body, nil)
+	if retry && !errors.Is(err, errThrottled) && c.secondary != nil && ctx.Err() == nil {
+		_, err = c.post(ctx, c.secondary, body, nil)
+	}
+	return err
 }

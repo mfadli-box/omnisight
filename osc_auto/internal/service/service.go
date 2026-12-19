@@ -10,4 +10,4 @@ type ServiceAdapter interface {
 	Control(action string) error
 }
 
-const Name = "OmniSightAgent"
+const Name = "NorthAxisAgent"

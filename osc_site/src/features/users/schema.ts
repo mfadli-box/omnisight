@@ -97,7 +97,13 @@ export const userPageSchema = z.object({
   total: z.number().int().nonnegative(),
 });
 export type UserPage = z.infer<typeof userPageSchema>;
+export const areaAccessSchema = z.array(z.object({
+  id, code: z.string(), name: z.string(), active: z.boolean(), assigned: z.boolean(), all_stores: z.boolean(),
+}));
 export const userOptionsSchema = z.object({
+  actor_id: id.optional(),
+  can_view_area_access: z.boolean().default(false),
+  can_manage_area_access: z.boolean().default(false),
   areas: z.array(z.object({ id, name: z.string() })),
   roles: z.array(z.object({ role_id: id, company_id: id.nullable(), role_name: z.string(), role_code: z.string() })),
   can_create: z.boolean(),

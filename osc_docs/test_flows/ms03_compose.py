@@ -2,6 +2,8 @@
 
 import base64
 import hmac
+import hashlib
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -47,7 +49,7 @@ def flight(folder):
                                 "TELEMETRY_TLS_CERT_FILE": "/run/secrets/cert",
                                 "TELEMETRY_TLS_KEY_FILE": "/run/secrets/key"},
                         ["db_password", "jwt_secret", "mfa_key", "telemetry_master_key", "cert", "key"]),
-        "site": service("site", {"OSC_REST_BASE_URL": "http://rest:8080"}),
+        "site": service("site", {"OSC_REST_BASE_URL": "http://rest:8080"}, ["cert"]),
         "target": {**service("site", {}), "command": ["node", "-e", """
             require('http').createServer((req,res)=>{
               res.statusCode = require('fs').existsSync('/tmp/down') ? 503 : 200;
@@ -90,6 +92,23 @@ def flight(folder):
           .then(r=>r.json()).then(d=>console.log(JSON.stringify(d))).catch(()=>process.exit(1))"""
         result = compose("exec", "-T", "site", "node", "-e", code, check=False)
         return result and json.loads(result) == {"name": "Kasir QA", "status": value}
+
+    def replay(payload, expected, skew=0):
+        raw = json.dumps(payload)
+        stamp, nonce = str(int(time.time()) + skew), str(uuid.uuid4())
+        digest = hashlib.sha256(raw.encode()).hexdigest()
+        canonical = f"agent-qa:{stamp}:{nonce}:{digest}".encode()
+        signature = hmac.digest(keys["hmac_key"].encode(), canonical, "sha256").hex()
+        headers = {"Content-Type": "application/json", "X-Agent-ID": "agent-qa",
+                   "X-Timestamp": stamp, "X-Nonce": nonce, "X-Signature": signature}
+        code = """const https = require('node:https');
+        const req = https.request('https://rest:8443/api/v1/telemetry/ingest', {
+          ca: require('node:fs').readFileSync('/run/secrets/cert'),
+          method:'POST', headers: JSON.parse(process.argv[1])
+        }, res => { console.log(res.statusCode); res.resume(); });
+        req.end(process.argv[2]);"""
+        result = compose("exec", "-T", "site", "node", "-e", code, json.dumps(headers), raw)
+        assert result == str(expected), (result, expected)
 
     try:
         compose("up", "-d", "db", "target")
@@ -134,6 +153,92 @@ def flight(folder):
             "SELECT count(*) FROM trx_agent_telemetry WHERE payload->>'buffered'='true'") != "0")
         assert sql("SELECT count(*)=count(DISTINCT payload->>'sample_id') FROM trx_agent_telemetry") == "t"
         assert sql("SELECT count(*) FROM trx_telemetry_latest WHERE payload->>'buffered'='true'") == "0"
+        wait("antrean selesai", lambda: sql(
+            "SELECT payload->>'queue_depth' FROM trx_telemetry_latest WHERE agent_id='agent-qa'") == "0")
+        assert sql("SELECT count(*) FROM trx_agent_telemetry WHERE (payload->>'queue_depth')::int > 0") != "0"
+        sample = json.loads(sql("SELECT payload FROM trx_telemetry_latest WHERE agent_id='agent-qa'"))
+        info = sample.pop("agent_info")
+        assert info["version"] == "A3.6" and info["mode"] == "container"
+        assert info["primary"] == "https://rest:8443"
+        assert abs(sample["clock_offset_seconds"]) <= 5
+        assert sql("SELECT count(*) FROM log_audit_trail WHERE action_type='AGENT_VERSION_SEEN'") == "1"
+        sample.pop("queue_depth")
+        sample_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+        sample.update(sample_id=sample_id, buffered=True, collected_at=(now - timedelta(hours=24)).isoformat())
+        replay(sample, 200)
+        replay(sample, 200)
+        assert sql(f"SELECT count(*) FROM trx_agent_telemetry WHERE payload->>'sample_id'='{sample_id}'") == "1"
+        assert sql("SELECT count(*) FROM trx_telemetry_latest WHERE payload->>'buffered'='true'") == "0"
+        sample.update(sample_id=str(uuid.uuid4()), collected_at=(now - timedelta(hours=25)).isoformat())
+        replay(sample, 400)
+        for skew in (28, -28):
+            ids = []
+            sent = datetime.now(timezone.utc) + timedelta(seconds=skew)
+            for age in (40, 30, 20, 10):
+                sid = str(uuid.uuid4())
+                ids.append(sid)
+                sample.update(sample_id=sid, collected_at=(sent - timedelta(seconds=age)).isoformat())
+                replay(sample, 200, skew)
+            values = ",".join(f"'{sid}'" for sid in ids)
+            assert sql(f"""SELECT count(*)=4 AND max(received_at)<=now()
+                AND array_agg(payload->>'sample_id' ORDER BY received_at)=ARRAY[{values}]
+                FROM trx_agent_telemetry WHERE payload->>'sample_id' IN ({values})""") == "t"
+        replay(sample, 401, 360)
+        print("PASS selisih jam +/-28 detik dan penolakan tanda waktu di luar batas", flush=True)
+        print("PASS sampel 24 jam, deduplikasi dan penolakan 25 jam", flush=True)
+        compose("stop", "--timeout", "6", "agent")
+        sample.pop("buffered")
+        sample["agent_info"] = info
+        info["mode"] = "windows_service"
+        for marker, action in [(f"install:{uuid.uuid4()}", "AGENT_INSTALL"),
+                               (f"upgrade:{uuid.uuid4()}:A3.5", "AGENT_UPGRADE")]:
+            info["deployment"] = marker
+            for _ in range(2):
+                sample.update(sample_id=str(uuid.uuid4()), collected_at=datetime.now(timezone.utc).isoformat())
+                replay(sample, 200)
+            assert sql(f"SELECT count(*) FROM log_audit_trail WHERE action_type='{action}'") == "1"
+        info["secondary"] = "https://backup.example"
+        for route in ("secondary", "secondary", "primary"):
+            sample.update(sample_id=str(uuid.uuid4()), collected_at=datetime.now(timezone.utc).isoformat(),
+                          active_endpoint=info[route], endpoint_role=route)
+            replay(sample, 200)
+        assert sql("""SELECT string_agg((old_state->>'role') || '>' || (new_state->>'role'), ',' ORDER BY created_at)
+            FROM log_audit_trail WHERE action_type='AGENT_ENDPOINT_CHANGED'
+            AND old_state->>'role' IS NOT NULL""") == "primary>secondary,secondary>primary"
+        print("PASS riwayat simulasi perpindahan dan pemulihan endpoint", flush=True)
+        info["secondary"] = "http://bad.example"
+        replay(sample, 400)
+        latest = sql("SELECT payload FROM trx_telemetry_latest WHERE agent_id='agent-qa'")
+        event = {"agent_id": "agent-qa", "event": "uninstall", "deployment": f"install:{uuid.uuid4()}"}
+        replay(event, 400)
+        event["deployment"] = marker
+        replay(event, 200)
+        replay(event, 200)
+        assert sql("SELECT count(*) FROM log_audit_trail WHERE action_type='AGENT_UNINSTALL'") == "1"
+        assert sql("SELECT status='OFFLINE' AND credential_version IS NOT NULL FROM dat_agent WHERE agent_id='agent-qa'") == "t"
+        assert sql("SELECT payload FROM trx_telemetry_latest WHERE agent_id='agent-qa'") == latest
+        print("PASS penghapusan, deduplikasi dan penolakan penanda instalasi lain", flush=True)
+        actor, role = uuid.uuid4(), uuid.uuid4()
+        assert sql(f"""
+            INSERT INTO dat_user(id, username, display_name) VALUES ('{actor}', 'qa-ms01', 'QA MS01');
+            INSERT INTO dat_role(id, company_id, code, name) VALUES ('{role}', '{company}', 'QA', 'QA');
+            INSERT INTO trx_user_company_access(user_id, company_id) VALUES ('{actor}', '{company}');
+            INSERT INTO trx_user_company_role(user_id, company_id, role_id)
+                VALUES ('{actor}', '{company}', '{role}');
+            INSERT INTO trx_role_permission(role_id, sub_module_id, can_view, can_delete)
+                SELECT '{role}', sub_module_id, true, true FROM dat_sub_module WHERE sub_code='MS01';
+            SELECT public.change_agent_identity('{actor}', '{company}', 'agent-qa', NULL, NULL, 'revoke');
+        """) == "t"
+        info.pop("secondary")
+        sample.update(sample_id=str(uuid.uuid4()), collected_at=datetime.now(timezone.utc).isoformat())
+        replay(sample, 401)
+        replay(event, 401)
+        assert sql("SELECT count(*) FROM log_audit_trail WHERE action_type='AGENT_REVOKE' AND resource_id='agent-qa'") == "1"
+        assert sql("SELECT status='OFFLINE' AND credential_version IS NULL FROM dat_agent WHERE agent_id='agent-qa'") == "t"
+        assert sql("SELECT payload FROM trx_telemetry_latest WHERE agent_id='agent-qa'") == latest
+        print("PASS pencabutan kredensial QA dan penolakan HTTP 401 untuk metrik serta uninstall", flush=True)
+        print("PASS versi, selisih jam, instalasi, upgrade dan penolakan endpoint HTTP", flush=True)
         print("PASS identitas sampel unik dan telemetri terbaru terjaga", flush=True)
     finally:
         compose("down", "--volumes", "--timeout", "3")

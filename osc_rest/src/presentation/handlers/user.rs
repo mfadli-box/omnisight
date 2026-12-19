@@ -12,8 +12,8 @@ use crate::{
     application::rbac::RbacService,
     domain::{
         entities::rbac::{
-            CreateUserRequest, RbacError, UpdateUserRequest, UserDTO, UserFormOptions,
-            UserListQuery, UserPage,
+            AreaAccessChange, CreateUserRequest, DelegableArea, RbacError, UpdateUserRequest,
+            UserDTO, UserFormOptions, UserListQuery, UserPage,
         },
         AuthSession,
     },
@@ -67,5 +67,26 @@ pub(crate) async fn remove(
     Path(target): Path<Uuid>,
 ) -> Result<StatusCode, RbacError> {
     service.store.remove_user(session, target).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn area_access(
+    Extension(service): Extension<Arc<RbacService>>,
+    Extension(session): Extension<AuthSession>,
+    Path(target): Path<Uuid>,
+) -> Result<Json<Vec<DelegableArea>>, RbacError> {
+    Ok(Json(service.store.area_access(session, target).await?))
+}
+
+pub(crate) async fn change_area_access(
+    Extension(service): Extension<Arc<RbacService>>,
+    Extension(session): Extension<AuthSession>,
+    Path(target): Path<Uuid>,
+    input: Result<Json<AreaAccessChange>, JsonRejection>,
+) -> Result<StatusCode, Response> {
+    service
+        .change_area_access(session, target, auth_input(input)?)
+        .await
+        .map_err(axum::response::IntoResponse::into_response)?;
     Ok(StatusCode::NO_CONTENT)
 }

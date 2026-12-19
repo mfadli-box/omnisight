@@ -101,7 +101,7 @@ func (adapter) Control(action string) error {
 		if err != nil {
 			return err
 		}
-		service, err := manager.CreateService(Name, executable, mgr.Config{ServiceStartName: `NT AUTHORITY\LocalService`, DisplayName: "OmniSight Agent", StartType: mgr.StartAutomatic, Description: "OmniSight telemetry agent"})
+		service, err := manager.CreateService(Name, executable, mgr.Config{ServiceStartName: `NT AUTHORITY\LocalService`, DisplayName: Name, StartType: mgr.StartAutomatic, Description: "North Axis telemetry agent"})
 		if err != nil {
 			return err
 		}
@@ -150,4 +150,11 @@ func (adapter) Control(action string) error {
 	default:
 		return fmt.Errorf("unknown service action")
 	}
+}
+
+func RuntimeMode() string {
+	if running, err := svc.IsWindowsService(); err == nil && running {
+		return "windows_service"
+	}
+	return "process"
 }

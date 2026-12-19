@@ -124,6 +124,7 @@ async fn system_sample(pool: &PgPool, agent: &str, cpu: u64) {
                 agent_id: agent,
                 identity,
                 nonce,
+                sent_at: Utc::now().timestamp(),
                 expires_at: Utc::now().timestamp() + 30,
             },
             &json!({"agent_id":agent, "cpu_percent":cpu, "memory_total_bytes":4096}),

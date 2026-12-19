@@ -1,4 +1,4 @@
-# Agen dan penjadwal OmniSight
+# Agen dan penjadwal North Axis
 
 Agen Go mengumpulkan metrik sistem dan mengirimkannya ke listener HTTPS REST dengan HMAC-SHA256. Probe monitoring menggunakan allowlist lokal. Biner dapat dibangun untuk Linux dan Windows. Mode layanan memakai systemd di Linux dan Service Control Manager di Windows.
 
@@ -42,7 +42,7 @@ Jalankan `go test ./...`, `go vet ./...`, serta build Linux dan Windows dari dir
 
 Untuk mengulang Test Flight dari root repositori, gunakan proyek PostgreSQL sementara yang namanya berakhiran `-check`. Siapkan perusahaan fixture `QA-AUTO` dan `QA-OTHER`, aktifkan REST dengan sertifikat yang memuat SAN IP `172.99.6.2` dan master khusus lingkungan uji, lalu terbitkan kredensial `flight-agent` untuk server di `QA-AUTO`. Masukkan satu peristiwa `log_activity` untuk perusahaan itu sebelum menyalakan scheduler. Atur `OMNISIGHT_DB_TEST_PROJECT`, `OMNISIGHT_TELEMETRY_CA_FILE`, dan `OMNISIGHT_AGENT_HMAC_FILE` sebelum menjalankan `python3 -m unittest -v osc_docs.test_flows.test_agent_telemetry`. [Uji integrasi](../osc_docs/test_flows/test_agent_telemetry.py)
 
-## Uji layanan native A2
+## Uji layanan native A2 dan A3
 
 Jalankan dari root proyek pada Ubuntu uji yang memakai systemd, tanpa unit osc-agent atau direktori /etc/omnisight. Gunakan biner Linux hasil build dari cmd/omnisight-agent.
 
@@ -50,9 +50,17 @@ Jalankan dari root proyek pada Ubuntu uji yang memakai systemd, tanpa unit osc-a
 sudo python3 osc_docs/test_flows/native_agent_linux.py /lokasi/osc-agent
 ```
 
-Skenario memakai HTTPS loopback dan kredensial sementara. Layanan mengirim penanda ke /run/osc-agent/health. Perintah --restart menunggu systemd menjalankan unit kembali. Uninstall normal mempertahankan biner. Uji mencopot unit dan menghapus salinan biner milik uji. Verifikasi boot sebenarnya memerlukan mesin uji yang dapat di-reboot.
+Skenario memakai HTTPS loopback dan kredensial sementara. Layanan mengirim penanda ke /run/osc-agent/health. Perintah --restart menunggu systemd menjalankan unit kembali. Uninstall normal mempertahankan biner. Uji mencopot unit dan menghapus salinan biner milik uji. Uji menolak instalasi atau direktori state lama. Pengiriman ulang setelah restart harus mempertahankan identitas sampel dan memakai nonce baru.
 
-Lihat [uji manual Windows](../osc_docs/test_flows/windows/README.md). Instalasi Windows baru memakai LocalService. Berikan akses baca ke biner dan kunci, serta akses tulis ke direktori penanda. Jalankan --restart untuk menunggu transisi berhenti lalu berjalan melalui SCM.
+Untuk memverifikasi boot dari root repositori, gunakan Docker dan Go pada Linux x64. Perintah berikut membangun image uji, membuat disk sementara, lalu me-reboot VM Ubuntu terisolasi. Host tidak di-reboot. KVM dipakai bila tersedia. Tanpa KVM, skrip memakai emulasi perangkat lunak yang belum diuji pada verifikasi ini.
+
+```bash
+sh osc_docs/test_flows/linux_vm/verify.sh
+```
+
+Periksa hasil `PASS A3 REBOOT`. Uji memeriksa perubahan ID boot, startup otomatis, digest antrean yang disimpan, HTTPS/HMAC, pengiriman sampel terbaru terlebih dahulu dan healthcheck. Kontainer dan disk guest dibuang saat selesai. [Hasil uji](notes/20261218-006.md)
+
+Lihat [uji manual Windows](../osc_docs/test_flows/windows/README.md). Instalasi Windows baru memakai layanan `NorthAxisAgent`, biner `nax-agent.exe` dan akun LocalService. Instalasi lama `OmniSightAgent` tetap dikelola dengan biner asal. Nama layanan Linux tetap `osc-agent.service`. Berikan akses baca ke biner dan kunci, serta akses tulis ke direktori penanda. Jalankan --restart untuk menunggu transisi berhenti lalu berjalan melalui SCM.
 
 ## A2.1 — perpindahan listener metrik
 
@@ -66,17 +74,25 @@ BACKEND_TELEMETRY_URL=https://utama.example.org:8443/api/v1/telemetry/ingest
 BACKEND_TELEMETRY_BACKUP_URL=https://cadangan.example.org:8443/api/v1/telemetry/ingest
 ```
 
-3. Di Linux, simpan pada /etc/omnisight/agent.env dan jalankan `sudo /usr/local/bin/osc-agent --restart`. Di Windows, perbarui dua entri pada nilai Environment bertipe REG_MULTI_SZ di HKLM\\SYSTEM\\CurrentControlSet\\Services\\OmniSightAgent. Pertahankan entri lain dan jalankan `.\\osc-agent.exe --restart` sebagai Administrator. Untuk Compose, gunakan `OMNISIGHT_AGENT_ENDPOINT` dan `OMNISIGHT_AGENT_BACKUP_ENDPOINT` pada berkas environment lokal. Terapkan ulang layanan menggunakan semua overlay yang sedang dipakai. Cadangan bersifat opsional.
+3. Di Linux, simpan pada /etc/omnisight/agent.env dan jalankan `sudo /usr/local/bin/osc-agent --restart`. Di Windows, perbarui dua entri pada nilai Environment bertipe REG_MULTI_SZ di HKLM\\SYSTEM\\CurrentControlSet\\Services\\NorthAxisAgent. Pertahankan entri lain dan jalankan `.\\nax-agent.exe --restart` sebagai Administrator. Untuk Compose, gunakan `OMNISIGHT_AGENT_ENDPOINT` dan `OMNISIGHT_AGENT_BACKUP_ENDPOINT` pada berkas environment lokal. Terapkan ulang layanan menggunakan semua overlay yang sedang dipakai. Cadangan bersifat opsional.
 4. Periksa label Utama atau Cadangan beserta waktu sampel pada Telemetri. Untuk membatalkan perpindahan manual, kembalikan konfigurasi sebelumnya dan restart. Perubahan otomatis antardua URL yang sudah dikonfigurasi tidak memerlukan restart.
 
 Setiap siklus metrik mencoba utama. Gangguan jaringan atau HTTP 5xx memicu percobaan cadangan. HTTP 429 pada utama memicu retry ke utama. Agen menolak redirect, kredensial dalam URL, query dan fragmen. Kegagalan verifikasi sertifikat atau HTTP 401/403 tidak memicu perpindahan. Probe monitoring dan scheduler tetap memakai jalur semula.
 
-## A3 · Antrean telemetri sistem
+## A3.2 · Antrean telemetri sistem
 
 Tetapkan `AGENT_BUFFER_DIR` ke direktori absolut privat milik satu layanan. Compose menggunakan volume `agent_buffer` di `/var/lib/osc-agent`. Unit systemd baru memakai `StateDirectory=osc-agent`. Pada Windows gunakan folder state dengan hak tulis terbatas ke akun layanan dan administrator. Tanpa pengaturan ini antrean hanya berada di memori dan hilang ketika proses berhenti.
 
-Setelah kegagalan sementara pada seluruh tujuan, agen menyimpan sampai 32 sampel berukuran maksimal 128 KiB per sampel selama lima menit. Agen menulis rekaman AES-256-GCM ke `telemetry-v1.queue` melalui berkas sementara. Kunci diturunkan dari kunci agen dan identitas agen dengan domain terpisah. Rotasi kunci atau perubahan ID membuat antrean lama tidak terbaca. Sinkronkan jam sistem. Saat penuh, sampel tertua dibuang. Sisakan ruang untuk dua salinan antrean ketika penulisan berlangsung.
+Ketika kedua jalur gagal sementara, agen menyimpan metrik sistem hingga 24 jam. Batasnya 86.400 sampel dan 32 MiB untuk data antrean terenkode, mana yang tercapai lebih dulu. Pada interval 10 detik, 24 jam mewakili 8.640 sampel jika ukurannya mencukupi. Rekaman tertua dibuang saat batas tercapai. Rekaman berusia 24 jam atau lebih dibuang saat pemeriksaan antrean. Data tetap dapat kedaluwarsa selama pemulihan. Hasil probe monitor memakai jalur terpisah.
 
-Setelah sampel langsung berhasil, agen mengirim ulang hingga empat sampel dalam tiga detik menggunakan `sample_id` asli dan nonce baru. REST memeriksa duplikat dan tidak mengganti status terbaru dengan sampel lama. Antrean ini hanya untuk metrik sistem. Hasil probe monitor memakai jalur pengiriman tersendiri.
+Agen menulis rekaman AES-256-GCM ke `telemetry-v1.queue` dan bagian bernomor sepuluh digit. Setiap bagian baru dibatasi 128 sampel dan 1 MiB. Sisakan ruang untuk satu berkas sementara serta alokasi sistem berkas. Snapshot A3.1 lama juga terbaca. Rotasi kunci atau perubahan ID membuat antrean lama tidak terbaca. Sinkronkan jam sistem.
+
+Perbarui REST lebih dulu. Setelah sampel langsung berhasil, agen mengirim ulang hingga 16 sampel tertua dalam tiga detik per siklus, dengan `sample_id` asli dan nonce baru. Pada interval 10 detik, 8.640 sampel memerlukan sekurangnya sekitar 90 menit bila tiap siklus dapat memproses 16 sampel. `queue_depth` melaporkan jumlah sebelum pengiriman ulang. Saat offline, tampilan hanya memuat laporan terakhir. `last_sync_at` adalah waktu server menerima sampel langsung terakhir.
 
 Uji tanpa mengganggu listener produksi dengan [skenario Linux](../osc_docs/test_flows/native_agent_linux.py) atau [paket Windows](../osc_docs/test_flows/windows/README.md).
+
+### Instalasi permanen Windows A3.3
+
+Gunakan [panduan Setup-Agent](packaging/windows/README.md) dan [ZIP instalasi](../osc_docs/windows/NorthAxisAgent-A3.3-Setup-Windows-x64.zip). Paket uji Test-Agent tetap terpisah. Verifikasi status setelah pemasangan dan setelah reboot. Pertahankan paket asal untuk uninstall.
+
+A3.3 melaporkan versi, mode eksekusi dan origin HTTPS pada sampel langsung. Installer Windows menandai pemasangan baru dan upgrade dari A3.2. Riwayat sebelumnya hanya tersedia bila pernah dicatat di server. Gunakan SetEndpoints secara lokal untuk menerapkan rencana endpoint yang disetujui.

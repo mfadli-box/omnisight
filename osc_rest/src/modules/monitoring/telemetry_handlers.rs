@@ -130,6 +130,7 @@ impl Receiver {
         Ok(AuthenticatedSample {
             agent_id,
             identity,
+            sent_at: signed.timestamp.parse().map_err(|_| unauthorized)?,
             nonce: nonce.key,
             expires_at: nonce.expires_at,
         })

@@ -6,6 +6,10 @@ Lihat [pedoman pembangunan](osc_docs/planning/RE-001.md) untuk kebutuhan, alokas
 
 [Rancangan transisi North Axis dan gateway](osc_docs/planning/RE-003.md)
 
+[Daftar penyelesaian North Axis](osc_docs/planning/RE-004.md)
+
+Paket NorthAxisAgent A3.6 tersedia di **Telemetri Sistem → Manajemen Agen → Daftar Agen**. Lihat [panduan Windows](osc_auto/packaging/windows/README.md) dan [panduan Linux](osc_auto/packaging/linux/README.md).
+
 ## Struktur
 
 | Lokasi | Isi |

@@ -13,7 +13,9 @@ import { Card } from "@/components/ui/card";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { useCompanyStore } from "@/store/useCompanyStore";
 import { chartPoints, formatMemory, metricCharts, MetricsChart, type Metric } from "./MetricsChart";
-import type { TelemetryData } from "./telemetry-types";
+import { AgentCredentials } from "./AgentCredentials";
+import { AgentManagement } from "./AgentManagement";
+import type { AgentPermissions, TelemetryData } from "./telemetry-types";
 
 const intervals = [0, 5, 10, 30] as const;
 const metrics = Object.keys(metricCharts) as Metric[];
@@ -26,6 +28,17 @@ function CompanyTelemetry({ companyId }: { companyId: string }) {
   const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState<{ agentId: string; data: TelemetryData }>();
   const [error, setError] = useState("");
+  const [manage, setManage] = useState(false);
+  const [permissions, setPermissions] = useState<AgentPermissions>({ can_create: false, can_delete: false, can_update: false, can_export: false });
+  useEffect(() => {
+    const controller = new AbortController();
+    apiClient<AgentPermissions>("telemetry/options", {
+      headers: { "X-Company-ID": companyId }, signal: controller.signal,
+    }).then(setPermissions).catch(() => {
+      if (!controller.signal.aborted) setPermissions({ can_create: false, can_delete: false, can_update: false, can_export: false });
+    });
+    return () => controller.abort();
+  }, [companyId, refresh]);
   const agents = result?.data.agents ?? [];
   const agentId = agents.find((agent) => agent.agent_id === selection)?.agent_id ?? agents[0]?.agent_id ?? "";
   const selected = agents.find((agent) => agent.agent_id === agentId);
@@ -69,11 +82,26 @@ function CompanyTelemetry({ companyId }: { companyId: string }) {
     return () => { controller.abort(); clearTimeout(timer); };
   }, [companyId, agentId, interval, refresh]);
 
+  const notices = <>
+    {selected?.status === "OFFLINE" && !error && <Alert className="agent-notice" variant="warning">
+      {selected.credential_active === false
+        ? "Kredensial agen tidak aktif. Hubungi administrator perusahaan."
+        : selected.uninstalled ? "Layanan telah dihapus dari mesin agen. Kredensial server masih aktif."
+        : selected.last_seen_at
+          ? "Agen offline. Periksa layanan agen, koneksi HTTPS, dan waktu pengiriman terakhir."
+          : "Belum ada sampel. Periksa konfigurasi agen dan koneksi HTTPS."}
+    </Alert>}
+    {selected && !error && selected.clock_offset_seconds != null && Math.abs(selected.clock_offset_seconds) >= 10 &&
+      <Alert className="agent-notice" variant="warning">
+        Laporan terakhir {selected.agent_id} menunjukkan jam agen {Math.abs(selected.clock_offset_seconds)} detik lebih {selected.clock_offset_seconds > 0 ? "maju" : "lambat"} dari server.
+        {" "}Periksa sinkronisasi waktu di kedua mesin. Latensi jaringan dapat memengaruhi perkiraan.
+      </Alert>}
+  </>;
   return <>
     <div className="telemetry-controls">
       <SearchableCombobox
         label="Agen"
-        options={agents.map((agent) => ({ id: agent.agent_id, name: agent.hostname || agent.agent_id }))}
+        options={agents.map((agent) => ({ id: agent.agent_id, name: agent.hostname && agent.hostname !== agent.agent_id ? `${agent.hostname} · ${agent.agent_id}` : agent.agent_id }))}
         value={agentId}
         onChange={setSelection}
       />
@@ -93,31 +121,52 @@ function CompanyTelemetry({ companyId }: { companyId: string }) {
         </Button>
       </div>
     </div>
+    {result && !error && <div className="flex flex-wrap gap-2">
+      <Button variant={manage ? "default" : "outline"} aria-expanded={manage} onClick={() => setManage(!manage)}>
+        {manage ? "Lihat Metrik" : "Manajemen Agen"}
+      </Button>
+      <AgentCredentials companyId={companyId} selected={selected} permissions={permissions}
+        refresh={() => setRefresh((value) => value + 1)} />
+    </div>}
+    {manage && result && !error && <AgentManagement notices={notices} agents={agents} companyId={companyId}
+      permissions={permissions} selected={selected} select={setSelection} refresh={refresh} />}
     {error && <div className="error" role="alert">{error}</div>}
     {!selected && !error && <Card className="telemetry-empty">
       <Server size={24} aria-hidden />
       <p>{result ? "Belum ada agen yang terdaftar di perusahaan ini." : "Memuat daftar agen…"}</p>
     </Card>}
-    {selected?.status === "OFFLINE" && !error && <Alert variant="warning">
-      {selected.credential_active === false
-        ? "Kredensial agen tidak aktif. Hubungi administrator perusahaan."
-        : selected.last_seen_at
-          ? "Agen offline. Periksa layanan agen, koneksi HTTPS, dan waktu pengiriman terakhir."
-          : "Belum ada sampel. Periksa konfigurasi agen dan koneksi HTTPS."}
-    </Alert>}
-    {selected && <>
+    {!manage && notices}
+    {!manage && selected && <>
       {!error && selected.active_endpoint && <Alert variant={selected.endpoint_role === "secondary" ? "warning" : "default"}>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 agent-endpoint">
           <span>{selected.status === "ONLINE" ? "Endpoint aktif" : "Endpoint terakhir"}</span>
           <Badge className="telemetry-neutral">{selected.endpoint_role === "secondary" ? "Cadangan" : "Utama"}</Badge>
           <code className="break-all">{selected.active_endpoint}</code>
         </div>
       </Alert>}
+      <Card className="flex flex-wrap items-center gap-x-6 gap-y-2 p-4">
+        <div>
+          <h2 className="text-sm font-medium">Antrean Terakhir Dilaporkan</h2>
+          <strong>{selected.queue_depth == null ? "Belum tersedia" :
+            selected.queue_depth.toLocaleString("id-ID") + " sampel"}</strong>
+        </div>
+        <div>
+          <h2 className="text-sm font-medium">Sinkronisasi Terakhir</h2>
+          {selected.last_sync_at ? <time dateTime={selected.last_sync_at}>
+            {dateTime.format(Date.parse(selected.last_sync_at))}
+          </time> : "Belum tersedia"}
+        </div>
+        <p className="text-sm text-muted-foreground">
+          {selected.status === "OFFLINE" ? "Jumlah antrean saat ini baru diketahui ketika agen terhubung kembali." :
+            selected.queue_depth == null ? "Versi agen ini belum melaporkan jumlah antrean." :
+              "Jumlah sebelum pengiriman ulang pada siklus terakhir."}
+        </p>
+      </Card>
       <div className="telemetry-kpis">
         <Card className="telemetry-kpi">
           <div><Activity size={17} aria-hidden /><h2>Status Agen</h2></div>
           <Badge className={selected.status === "ONLINE" ? "telemetry-online" : "telemetry-neutral"}>
-            <span className="telemetry-dot" aria-hidden />{selected.status}
+            <span className="telemetry-dot" aria-hidden />{selected.credential_active === false ? "Dinonaktifkan" : selected.uninstalled ? "Dihapus" : selected.status}
           </Badge>
         </Card>
         <Card className="telemetry-kpi">

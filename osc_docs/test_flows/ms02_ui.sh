@@ -26,7 +26,7 @@ require("http").createServer((req, res) => {
     return;
   }
   if (req.url.endsWith("/auth/login")) return res.end(JSON.stringify({status:"authenticated",access_token:token,refresh_token:token}));
-  if (req.url.endsWith("/protected/workspace")) return res.end(JSON.stringify({companies:[{id,code:"QA",name:"Test"}],sections:["MS02","MS03","AM05","SM00","NM01","SC01"]}));
+  if (req.url.endsWith("/protected/workspace")) return res.end(JSON.stringify({companies:[{id,code:"QA",name:"Test"}],sections:["SM01","SM04","MS02","MS03","AM05","SM00","NM01","SC01"]}));
   if (req.url.endsWith("/status-page/"+id)) return res.end(JSON.stringify({name:"Kasir",status:"UP",target_url:"private"}));
   res.writeHead(404).end("{}");
 }).listen(8080, "127.0.0.1");

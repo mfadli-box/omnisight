@@ -6,9 +6,9 @@ param(
     [string]$Endpoint, [string]$BackupEndpoint, [string]$AgentId, [string]$KeyFile
 )
 $ErrorActionPreference = 'Stop'
-$name = 'OmniSightAgent'
-$root = Join-Path $env:ProgramFiles 'OmniSight-A2-Test'
-$exe = Join-Path $root 'osc-agent.exe'
+$name = 'NorthAxisAgent'
+$root = Join-Path $env:ProgramFiles 'NorthAxis-A3-Test'
+$exe = Join-Path $root 'nax-agent.exe'
 $state = Join-Path $root 'state'
 $health = Join-Path $state 'health'
 $bufferFile = Join-Path $state 'telemetry-v1.queue'
@@ -25,17 +25,35 @@ function Invoke-Agent([string]$Action) {
 function Get-BootTime {
     (Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().Ticks.ToString()
 }
+function ConvertFrom-AgentQueue([string]$Json) {
+    # Properti objek mempertahankan array JSON di PowerShell 5.1 dan 7.
+    try {
+        $snapshot = ConvertFrom-Json -InputObject ('{"records":' + $Json + '}') -ErrorAction Stop
+    } catch {
+        throw 'Format JSON antrean tidak valid.'
+    }
+    $items = $snapshot.records
+    if ($items -isnot [array] -or $items.Count -gt 32) {
+        throw 'Antrean harus berupa array berisi maksimal 32 rekaman.'
+    }
+    foreach ($item in $items) {
+        if ($item -isnot [string]) { throw 'Rekaman antrean harus berupa string Base64.' }
+        try {
+            $decoded = [Convert]::FromBase64String($item)
+        } catch {
+            throw 'Rekaman antrean berisi Base64 tidak valid.'
+        }
+        if ($decoded.Length -le 28) { throw 'Rekaman antrean terlalu pendek.' }
+    }
+    return $items
+}
 function Get-BufferedSamples {
     $until = (Get-Date).AddSeconds(35)
     while ((Get-Date) -lt $until) {
         if (Test-Path -LiteralPath $bufferFile) {
-            $items = @(Get-Content -LiteralPath $bufferFile -Raw | ConvertFrom-Json)
-            if ($items.Count -gt 0 -and $items.Count -le 32) {
-                foreach ($item in $items) {
-                    if ([Convert]::FromBase64String($item).Length -le 28) { throw 'Rekaman buffer tidak valid' }
-                }
-                return $items
-            }
+            $raw = Get-Content -LiteralPath $bufferFile -Raw -ErrorAction Stop
+            $items = @(ConvertFrom-AgentQueue $raw)
+            if ($items.Count -gt 0) { return $items }
         }
         Start-Sleep -Seconds 1
     }
@@ -88,7 +106,12 @@ try {
         Remove-TestAgent
         return
     }
-    if ((Get-AgentService) -or (Test-Path $root) -or (Test-Path $reg)) { throw 'Instalasi sudah ada. Gunakan mesin uji kosong.' }
+    if (Get-CimInstance -ClassName Win32_Service -Filter "Name='OmniSightAgent'") {
+        throw 'Layanan OmniSightAgent masih ada. Gunakan mesin uji kosong atau selesaikan uji lama dengan paket asal.'
+    }
+    if ((Get-AgentService) -or (Test-Path $root) -or (Test-Path $reg)) {
+        throw 'Instalasi NorthAxisAgent sudah ada. Untuk uji sebelumnya setelah reboot, gunakan -Mode AfterBoot.'
+    }
     $online = [bool]($Endpoint -or $BackupEndpoint -or $AgentId -or $KeyFile)
     if ($online) {
         foreach ($url in @($Endpoint, $BackupEndpoint)) {
@@ -103,11 +126,11 @@ try {
         if ($AgentId -notmatch '^[A-Za-z0-9_-]{1,128}$' -or $Endpoint -notmatch '^https://' -or
             !(Test-Path -LiteralPath $KeyFile -PathType Leaf)) { throw 'Periksa Endpoint, AgentId dan KeyFile' }
     } else {
-        $AgentId = 'windows-a2-offline'
+        $AgentId = 'windows-a3-offline'
         $Endpoint = 'https://127.0.0.1:1/ingest'
     }
-    $src = Join-Path $PSScriptRoot 'osc-agent.exe'
-    $expected = (Get-Content (Join-Path $PSScriptRoot 'SHA256SUMS.txt') | Where-Object { $_ -match '  osc-agent\.exe$' }) -split '  '
+    $src = Join-Path $PSScriptRoot 'nax-agent.exe'
+    $expected = (Get-Content (Join-Path $PSScriptRoot 'SHA256SUMS.txt') | Where-Object { $_ -match '  nax-agent\.exe$' }) -split '  '
     if (!$expected -or (Get-FileHash $src).Hash -ne $expected[0]) { throw 'Checksum biner tidak cocok' }
     New-Item -ItemType Directory -Path $root | Out-Null
     $cleanup = $true
@@ -146,7 +169,10 @@ try {
             if ($after.Count -gt $prior.Count) { break }
             Start-Sleep -Seconds 1
         } while ((Get-Date) -lt $until)
-        if ($after.Count -le $prior.Count -or $after -cnotcontains $prior[0]) { throw 'Antrean lama tidak dipertahankan' }
+        if ($after.Count -le $prior.Count) { throw 'Antrean tidak bertambah setelah restart' }
+        for ($i = 0; $i -lt $prior.Count; $i++) {
+            if ($after[$i] -cne $prior[$i]) { throw 'Antrean lama tidak dipertahankan' }
+        }
         Write-Host 'PASS antrean offline bertahan setelah restart'
     }
     Invoke-Agent '--stop'

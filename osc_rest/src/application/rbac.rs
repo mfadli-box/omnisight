@@ -36,6 +36,17 @@ pub trait RbacStore: Send + Sync {
     ) -> Result<bool, RbacError>;
     async fn list_users(&self, company: Uuid, query: UserListQuery) -> Result<UserPage, RbacError>;
     async fn user_form_options(&self, actor: AuthSession) -> Result<UserFormOptions, RbacError>;
+    async fn area_access(
+        &self,
+        actor: AuthSession,
+        target: Uuid,
+    ) -> Result<Vec<DelegableArea>, RbacError>;
+    async fn change_area_access(
+        &self,
+        actor: AuthSession,
+        target: Uuid,
+        change: AreaAccessChange,
+    ) -> Result<(), RbacError>;
     async fn create_user(&self, actor: AuthSession, user: NewUser) -> Result<UserDTO, RbacError>;
     async fn update_user(
         &self,
@@ -176,6 +187,24 @@ impl RbacService {
             return Err(RbacError::Invalid);
         }
         self.store.list_users(company, query).await
+    }
+
+    pub async fn change_area_access(
+        &self,
+        actor: AuthSession,
+        target: Uuid,
+        change: AreaAccessChange,
+    ) -> Result<(), RbacError> {
+        let count = change.add.len() + change.remove.len();
+        let unique = change
+            .add
+            .iter()
+            .chain(&change.remove)
+            .collect::<HashSet<_>>();
+        if !(1..=256).contains(&count) || unique.len() != count {
+            return Err(RbacError::Invalid);
+        }
+        self.store.change_area_access(actor, target, change).await
     }
 
     pub async fn create_user(

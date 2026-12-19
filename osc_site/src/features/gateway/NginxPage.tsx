@@ -74,7 +74,7 @@ function Workspace({ company }: { company: Company }) {
 
   return <section className={`${styles.directory} grid-cols-1`}>
     <header className="studio-section-heading studio-dashboard-heading">
-      <div><h1>Nginx Reverse Proxy</h1><p>{company.name}</p></div>
+      <div><h1>Reverse Proxy</h1><p>{company.name}</p></div>
       <Button type="button" disabled={!data || !safe || !!pending} onClick={() => setDialog({ kind: "create" })}><Plus size={17} />Tambah host</Button>
     </header>
 

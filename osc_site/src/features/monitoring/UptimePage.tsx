@@ -69,7 +69,7 @@ function UptimeContent({ company }: { company: string | null }) {
     <main className="studio-dashboard">
       <div className="studio-section-heading studio-dashboard-heading">
         <div>
-          <h1 className="text-2xl font-bold">Uptime &amp; Telemetry Monitor</h1>
+          <h1 className="text-2xl font-bold">Uptime Monitor</h1>
           <p>Diperbarui setiap 30 detik · periode 30 hari</p>
         </div>
         <Button disabled={!company} onClick={() => setEditing(null)}>Tambah monitor</Button>

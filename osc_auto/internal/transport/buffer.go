@@ -5,20 +5,28 @@ import (
 	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
 	"time"
 )
 
 const (
-	maxSamples  = 32
+	maxSamples  = 86400
+	maxBytes    = 32 << 20
+	pageSamples = 128
+	pageBytes   = 1 << 20
 	maxBody     = 128 * 1024
-	maxAge      = 5 * time.Minute
-	maxSnapshot = 6 << 20 // 32 encrypted reports plus JSON/base64 overhead.
+	maxAge      = 24 * time.Hour
+	maxSnapshot = 6 << 20 // Legacy snapshot read limit.
 	bufferName  = "telemetry-v1.queue"
 )
 
@@ -51,11 +59,86 @@ func (c *Client) EnableBuffer(dir string) error {
 	return nil
 }
 
-func (b *backlog) restore(agent string) error {
-	f, err := os.Open(b.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+// Account for Base64, quotes, commas, brackets and newline conservatively.
+func (e entry) cost() int { return base64.StdEncoding.EncodedLen(len(e.data)) + 6 }
+
+func (b *backlog) mark(part int) {
+	if b.path == "" {
+		return
 	}
+	if b.dirty == nil {
+		b.dirty = make(map[int]bool)
+	}
+	b.dirty[part] = true
+}
+
+func (b *backlog) dropFirst() {
+	b.mark(b.items[0].part)
+	b.used -= b.items[0].cost()
+	b.items[0] = entry{}
+	b.items = b.items[1:]
+}
+
+func (b *backlog) expire(now time.Time) {
+	for len(b.items) > 0 && !b.items[0].expires.After(now) {
+		b.dropFirst()
+	}
+}
+
+func (b *backlog) appendItem(item entry) {
+	b.items = append(b.items, item)
+	b.used += item.cost()
+	b.mark(item.part)
+	for len(b.items) > maxSamples || b.used > maxBytes {
+		b.dropFirst()
+	}
+}
+
+func (b *backlog) filename(part int) string {
+	if part == 0 {
+		return b.path
+	}
+	return fmt.Sprintf("%s.%010d", b.path, part)
+}
+
+func (b *backlog) restore(agent string) error {
+	files, err := os.ReadDir(filepath.Dir(b.path))
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	for _, f := range files {
+		name := f.Name()
+		clean := strings.TrimSuffix(name, ".tmp")
+		part := 0
+		if clean != bufferName {
+			suffix, ok := strings.CutPrefix(clean, bufferName+".")
+			if !ok || len(suffix) != 10 {
+				continue
+			}
+			part, err = strconv.Atoi(suffix)
+			if err != nil || part <= 0 || filepath.Base(b.filename(part)) != clean {
+				continue
+			}
+		}
+		if !f.Type().IsRegular() {
+			return errors.New("invalid telemetry queue file")
+		}
+		if name != clean {
+			if err := os.Remove(b.filename(part) + ".tmp"); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := b.restorePage(agent, part, now); err != nil {
+			return err
+		}
+	}
+	return b.save()
+}
+
+func (b *backlog) restorePage(agent string, part int, now time.Time) error {
+	f, err := os.Open(b.filename(part))
 	if err != nil {
 		return err
 	}
@@ -65,11 +148,12 @@ func (b *backlog) restore(agent string) error {
 		return err
 	}
 	var records [][]byte
-	if len(data) > maxSnapshot || json.Unmarshal(data, &records) != nil || len(records) > maxSamples {
+	if len(data) > maxSnapshot || json.Unmarshal(data, &records) != nil || len(records) > pageSamples {
 		slog.Warn("invalid telemetry snapshot discarded")
-		return b.save()
+		b.mark(part)
+		return nil
 	}
-	now := time.Now()
+	kept := 0
 	for _, sealed := range records {
 		if len(sealed) > maxBody+b.Overhead() {
 			continue
@@ -80,31 +164,50 @@ func (b *backlog) restore(agent string) error {
 			r.CollectedAt.After(now) || !r.CollectedAt.Add(maxAge).After(now) {
 			continue
 		}
-		b.items = append(b.items, entry{sealed, r.CollectedAt.Add(maxAge)})
+		b.appendItem(entry{sealed, r.CollectedAt.Add(maxAge), part})
+		kept++
 	}
-	if len(b.items) != len(records) {
-		slog.Warn("expired or unreadable telemetry records discarded", "count", len(records)-len(b.items))
-		return b.save()
+	if kept == len(records) && kept > 0 {
+		delete(b.dirty, part)
+	} else {
+		b.mark(part)
 	}
 	return nil
 }
 
+// Only rewrite changed pages. Process evictions first to bound temporary disk use.
 func (b *backlog) save() error {
 	if b.path == "" {
 		return nil
 	}
-	if len(b.items) == 0 {
-		err := os.Remove(b.path)
+	parts := make([]int, 0, len(b.dirty))
+	for part := range b.dirty {
+		parts = append(parts, part)
+	}
+	sort.Ints(parts)
+	for _, part := range parts {
+		start := sort.Search(len(b.items), func(i int) bool { return b.items[i].part >= part })
+		var records [][]byte
+		for i := start; i < len(b.items) && b.items[i].part == part; i++ {
+			records = append(records, b.items[i].data)
+		}
+		if err := savePage(b.filename(part), records); err != nil {
+			return err
+		}
+		delete(b.dirty, part)
+	}
+	return nil
+}
+
+func savePage(path string, records [][]byte) error {
+	if len(records) == 0 {
+		err := os.Remove(path)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return err
 	}
-	records := make([][]byte, len(b.items))
-	for i, item := range b.items {
-		records[i] = item.data
-	}
-	temp := b.path + ".tmp"
+	temp := path + ".tmp"
 	if err := os.Remove(temp); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -120,5 +223,5 @@ func (b *backlog) save() error {
 	if err = errors.Join(err, file.Close()); err != nil {
 		return err
 	}
-	return os.Rename(temp, b.path)
+	return os.Rename(temp, path)
 }

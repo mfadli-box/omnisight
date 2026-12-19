@@ -135,6 +135,8 @@ def test_uptime(page):
                              headers={"Origin": origin.replace("http:", "https:")},
                              data={"companyId": slug, "username": "fixture", "password": "fixture"})
     assert auth.ok, auth.status
+    from area_access_ui import check_area_access
+    check_area_access(page, origin, slug)
     from platform_hris_ui import check_hris
     check_hris(page, origin)
     check_archives(page)

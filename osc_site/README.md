@@ -69,3 +69,15 @@ Tampilan yang membutuhkan struktur sel khusus, seperti matriks izin, memakai [Ta
 Setiap judul kolom dan baris data tetap satu baris. Bila lebar tabel melebihi ruang yang tersedia, gulir horizontal berada di dalam bingkai tabel. Teks hingga 100 karakter ditampilkan utuh. Teks yang lebih panjang menampilkan 100 karakter pertama dan tanda elipsis. Arahkan penunjuk, fokuskan dengan papan ketik atau ketuk teks untuk membaca isi lengkap di tooltip.
 
 DataTable menerapkan [CellText](src/components/ui/data-table/CellText.tsx) secara otomatis pada kolom standar. Untuk kolom dengan fungsi `cell` sendiri, bungkus teks dinamis dengan `<CellText>{teks}</CellText>`. Gabungkan nilai majemuk dalam satu teks dan gunakan prop `formatted` bila nilai pendek membutuhkan tampilan khusus. Pertahankan nilai asli pada accessor agar pencarian, pengurutan, filter dan ekspor menggunakan data lengkap.
+
+### Registrasi agen Windows dan penerimaan metrik
+
+Di Telemetri Sistem, pengguna dengan izin lihat inventaris server dan tambah MS01 dapat memilih server perusahaan dan mendaftarkan agen. Rotasi membutuhkan izin ubah MS01 serta server yang sudah terikat. API proxy mengirim unduhan `hmac_key` tanpa cache. Simpan kunci di luar paket. Rotasi langsung menggantikan kunci lama. Lihat [uji Windows](../osc_docs/test_flows/windows/README.md).
+
+Nginx presentasi membutuhkan CA publik listener di `OMNISIGHT_TELEMETRY_CA_FILE` (default `osc_docs/secrets/telemetry_ca.crt`). Pastikan UID 101 dapat membaca berkas CA. Sertifikat listener harus mencakup IP 172.99.6.2. Buat ulang osc_main saat menambah mount. Periksa nginx -t dan pastikan POST tanpa tanda tangan ke `/api/v1/telemetry/ingest` menghasilkan 401. Jalur ini khusus untuk agen dengan header X-Signature. URL manajemen tetap memakai sesi tenant melalui BFF.
+
+### Telemetri Sistem · Manajemen Agen
+
+Klik Manajemen Agen untuk membuka inventaris perusahaan aktif. Pilih ID agen untuk melihat konfigurasi yang dilaporkan, rencana administrator dan 100 peristiwa terbaru. Gunakan Atur Endpoint untuk mencatat origin HTTPS tanpa path. Terapkan rencana di mesin agen menggunakan [panduan A3.3](../osc_auto/packaging/windows/README.md). Periksa kembali hasil laporan setelah sinkronisasi. Tombol Lihat Metrik mengembalikan tampilan grafik.
+
+Status layanan diturunkan dari mode eksekusi pada laporan langsung dan kesegaran koneksi. Saat offline, status layanan tidak diketahui. Agen lama tetap dapat menampilkan status koneksi, jalur, selisih jam dan antrean sesuai dukungan versi.

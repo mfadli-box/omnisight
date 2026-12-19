@@ -31,7 +31,7 @@ const MELASTI: &str = "/api/v1/cmdb/stores/BAL0001";
 const SERVERS: &str = "/api/v1/cmdb/servers";
 const IPAM: &str = "/api/v1/cmdb/ipam";
 
-fn app_for(pool: PgPool, crypto: Arc<Crypto>, cmdb: Arc<CmdbRepository>) -> Router {
+pub(super) fn app_for(pool: PgPool, crypto: Arc<Crypto>, cmdb: Arc<CmdbRepository>) -> Router {
     let auth = Arc::new(PgAuthRepository(pool.clone()));
     cmdb_router(
         Arc::new(AuthService {

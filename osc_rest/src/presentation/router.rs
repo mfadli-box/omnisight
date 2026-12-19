@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::{
     extract::DefaultBodyLimit,
     middleware,
-    routing::{delete, get, post, put, MethodRouter},
+    routing::{delete, get, patch, post, put, MethodRouter},
     Extension, Json, Router,
 };
 
@@ -74,6 +74,14 @@ pub fn rbac_router(auth: Arc<AuthService>, service: Arc<RbacService>) -> Router 
         .route(
             "/api/v1/users/options",
             guarded(get(user::options), Section::Users, Action::View),
+        )
+        .route(
+            "/api/v1/users/{id}/area-access",
+            guarded(get(user::area_access), Section::AreaAccess, Action::View).merge(guarded(
+                patch(user::change_area_access),
+                Section::AreaAccess,
+                Action::Update,
+            )),
         )
         .route(
             "/api/v1/users/{id}",

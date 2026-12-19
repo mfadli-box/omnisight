@@ -1,5 +1,5 @@
 FROM postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
-RUN apk add --no-cache --upgrade "krb5-libs=1.22.4-r0"
+RUN apk add --no-cache --upgrade "krb5-libs=1.22.4-r0" "busybox=1.38.0-r13"
 
 # Entrypoint sudah berjalan sebagai postgres dan tidak memerlukan pergantian UID.
 RUN rm -f /usr/local/bin/gosu
@@ -13,6 +13,7 @@ COPY migrations/agent-identity-v1.sql /usr/local/share/omnisight/agent-identity-
 COPY migrations/status-page-v1.sql /usr/local/share/omnisight/status-page-v1.sql
 COPY migrations/alert-management-v1.sql /usr/local/share/omnisight/alert-management-v1.sql
 COPY migrations/blacklist-archive-v1.sql /usr/local/share/omnisight/blacklist-archive-v1.sql
+COPY migrations/area-access-v1.sql /usr/local/share/omnisight/area-access-v1.sql
 COPY pg_hba.conf /etc/omnisight/pg_hba.conf
 COPY --chmod=755 900-bootstrap.sh /docker-entrypoint-initdb.d/900-bootstrap.sh
 

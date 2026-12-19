@@ -31,7 +31,41 @@ func checkHealth(path string, now time.Time) error {
 	return nil
 }
 
+func reportUninstall() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	defer clear(cfg.HMACKey)
+	client, err := transport.NewWithBackup(cfg.BackendURL, cfg.BackupURL, cfg.AgentID, cfg.HMACKey)
+	if err != nil {
+		return err
+	}
+	defer client.HTTP.CloseIdleConnections()
+	ctx, cancel := context.WithTimeout(context.Background(), 22*time.Second)
+	defer cancel()
+	return client.ReportUninstall(ctx, os.Getenv("AGENT_DEPLOYMENT"))
+}
+
 func Main() {
+	if len(os.Args) == 2 && os.Args[1] == "--diagnose" {
+		fmt.Println("NorthAxisAgent", transport.Version, "· pemeriksaan HTTPS tanpa pengiriman metrik")
+		if !transport.Diagnose(context.Background(), os.Stdout, os.Getenv("BACKEND_TELEMETRY_URL"), os.Getenv("BACKEND_TELEMETRY_BACKUP_URL")) {
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println(transport.Version)
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "--report-uninstall" {
+		if reportUninstall() != nil {
+			fmt.Fprintln(os.Stderr, "uninstall notification failed")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
 		path := os.Getenv("AGENT_HEALTH_FILE")
 		if path == "" && runtime.GOOS == "linux" {
@@ -46,7 +80,7 @@ func Main() {
 	adapter := service.New()
 	if len(os.Args) > 1 {
 		if len(os.Args) != 2 {
-			fmt.Fprintln(os.Stderr, "usage: agent [--install|--uninstall|--start|--restart|--stop|--status]")
+			fmt.Fprintln(os.Stderr, "usage: agent [--version|--diagnose|--install|--uninstall|--start|--restart|--stop|--status]")
 			os.Exit(2)
 		}
 		action := os.Args[1]
@@ -88,6 +122,10 @@ func run(ctx context.Context, ready func()) error {
 		return err
 	}
 	defer client.HTTP.CloseIdleConnections()
+	client.RuntimeMode = service.RuntimeMode()
+	if client.RuntimeMode == "windows_service" || client.RuntimeMode == "systemd" {
+		client.Deployment = os.Getenv("AGENT_DEPLOYMENT")
+	}
 	if dir := os.Getenv("AGENT_BUFFER_DIR"); dir != "" {
 		if err := client.EnableBuffer(dir); err != nil {
 			return fmt.Errorf("initialize telemetry buffer: %w", err)

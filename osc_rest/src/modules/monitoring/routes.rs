@@ -107,6 +107,15 @@ pub fn telemetry_metrics_router(
             "/api/v1/telemetry/metrics",
             guard(get(telemetry_handlers::metrics), Action::View),
         )
+        .route(
+            "/api/v1/telemetry/options",
+            guard(get(agent_management::options), Action::View),
+        )
+        .route(
+            "/api/v1/telemetry/agents/{agent_id}/history",
+            guard(get(agent_management::history), Action::View),
+        )
+        .layer(Extension(rbac.clone()))
         .route_layer(middleware::from_fn_with_state(
             auth.clone(),
             tenant_middleware,

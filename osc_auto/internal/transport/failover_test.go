@@ -77,12 +77,12 @@ func TestFailoverAndRecovery(t *testing.T) {
 
 func TestBoundedBuffer(t *testing.T) {
 	var b backlog
-	for i := 0; i < 33; i++ {
+	for i := 0; i < maxSamples+1; i++ {
 		if err := b.push([]byte{byte(i)}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if len(b.items) != 32 {
+	if len(b.items) != maxSamples {
 		t.Fatal(len(b.items))
 	}
 	v, err := b.Open(nil, nil, b.items[0].data, nil)

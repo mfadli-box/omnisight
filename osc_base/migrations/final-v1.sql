@@ -768,6 +768,10 @@ CREATE TABLE public.trx_agent_telemetry (
 CREATE INDEX trx_agent_telemetry_company_agent_time_idx
     ON public.trx_agent_telemetry (company_id, agent_id, received_at DESC);
 
+CREATE INDEX trx_agent_telemetry_sample_idx
+    ON public.trx_agent_telemetry (company_id, agent_id, (payload->>'sample_id'))
+    WHERE payload->>'sample_id' IS NOT NULL;
+
 ALTER TABLE public.trx_agent_telemetry ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON public.trx_agent_telemetry
     USING (company_id = NULLIF(current_setting('omnisight.company_id', true), '')::uuid)

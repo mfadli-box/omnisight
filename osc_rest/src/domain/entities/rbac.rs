@@ -58,6 +58,7 @@ pub enum Section {
     ReverseProxy,
     Settings,
     Users,
+    AreaAccess,
     Roles,
     Servers,
     Stores,
@@ -82,6 +83,7 @@ impl Section {
             Self::ReverseProxy => "NM01",
             Self::Settings => "SM00",
             Self::Users => "SM01",
+            Self::AreaAccess => "SM04",
             Self::Roles => "SM02",
             Self::Servers => "AM04",
             Self::Stores => "AM05",
@@ -296,7 +298,27 @@ pub struct UserPage {
 }
 
 #[derive(Serialize)]
+pub struct DelegableArea {
+    pub id: Uuid,
+    pub code: String,
+    pub name: String,
+    pub active: bool,
+    pub assigned: bool,
+    pub all_stores: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AreaAccessChange {
+    pub add: Vec<Uuid>,
+    pub remove: Vec<Uuid>,
+}
+
+#[derive(Serialize)]
 pub struct UserFormOptions {
+    pub actor_id: Uuid,
+    pub can_view_area_access: bool,
+    pub can_manage_area_access: bool,
     pub areas: Vec<AreaOption>,
     pub roles: Vec<RoleDTO>,
     pub can_create: bool,

@@ -21,13 +21,15 @@ import (
 )
 
 type Client struct {
-	Endpoint  *url.URL
-	secondary *url.URL
-	delivery  sync.Mutex
-	pending   backlog
-	AgentID   string
-	Key       []byte
-	HTTP      *http.Client
+	RuntimeMode string
+	Deployment  string
+	Endpoint    *url.URL
+	secondary   *url.URL
+	delivery    sync.Mutex
+	pending     backlog
+	AgentID     string
+	Key         []byte
+	HTTP        *http.Client
 }
 
 func parseEndpoint(endpoint string) (*url.URL, error) {

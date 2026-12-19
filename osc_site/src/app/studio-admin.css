@@ -285,3 +285,13 @@ input, select { border-color: var(--border); }
 @media (prefers-reduced-motion: no-preference) {
   [data-slot="switch-thumb"] { transition: transform 150ms ease-out; }
 }
+
+/* UpperFirst untuk judul, label, dan aksi. Kelas normal-case menjaga ejaan data. */
+button, :where(h1, h2, h3, th, label, legend, [role="button"], [role="menuitem"], [role="menuitemcheckbox"]) {
+  text-transform: capitalize;
+}
+
+/* Kontrol di dalam label dan tombol pemilih menampilkan nilai asli. */
+:where(input, textarea, select, [role="alert"]), .company-trigger, .select-search-trigger, [role="combobox"] {
+  text-transform: none;
+}

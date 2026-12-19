@@ -163,3 +163,39 @@ pub(super) async fn plan_endpoints(
     }
     Ok(StatusCode::NO_CONTENT)
 }
+
+pub(super) async fn options(
+    Extension(rbac): Extension<Arc<crate::application::rbac::RbacService>>,
+    Extension(actor): Extension<AuthSession>,
+) -> Result<Json<serde_json::Value>, crate::domain::entities::rbac::RbacError> {
+    use crate::domain::entities::rbac::{Action, Section};
+    let permission = |action| {
+        rbac.store
+            .has_permission(actor.user_id, actor.company_id, Section::Telemetry, action)
+    };
+    let (create, update, export, delete) = tokio::try_join!(
+        permission(Action::Create),
+        permission(Action::Update),
+        permission(Action::Export),
+        permission(Action::Delete)
+    )?;
+    Ok(Json(
+        serde_json::json!({"can_create":create,"can_update":update,"can_export":export,"can_delete":delete}),
+    ))
+}
+
+pub(super) async fn history(
+    Extension(repository): Extension<Arc<PgTelemetryRepository>>,
+    Extension(actor): Extension<AuthSession>,
+    Path(agent_id): Path<String>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if !valid_agent_id(&agent_id) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    repository
+        .agent_history(actor.company_id, &agent_id)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
+}

@@ -19,7 +19,7 @@ services:
         condition: service_healthy
     volumes:
       - ./nginx.presentation.conf:/etc/nginx/nginx.conf:ro
-    secrets: [site_cert, site_key]
+    secrets: [site_cert, site_key, telemetry_ca]
     ports:
       - "${NAX_SITE_BIND_IP:-${OMNISIGHT_SITE_BIND_IP:?Tentukan IP antarmuka VM}}:36663:8443"
     networks:
@@ -32,6 +32,8 @@ services:
         max-file: "3"
 
 secrets:
+  telemetry_ca:
+    file: ${OMNISIGHT_TELEMETRY_CA_FILE:-../osc_docs/secrets/telemetry_ca.crt}
   site_cert:
     file: ${OMNISIGHT_SITE_TLS_CERT_FILE:-../osc_docs/secrets/site_tls.crt}
   site_key:

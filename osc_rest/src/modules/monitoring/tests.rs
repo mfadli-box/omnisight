@@ -340,7 +340,7 @@ async fn check_agent_identity(
     )
     .await;
     let delivery = json!({"agent_id":AGENT, "sample_id":Uuid::new_v4(),
-        "active_endpoint":"https://dr.example:8443","endpoint_role":"secondary"});
+        "active_endpoint":"https://dr.example:8443","endpoint_role":"secondary","queue_depth":8640});
     for _ in 0..2 {
         agent_request(
             agents,
@@ -350,11 +350,25 @@ async fn check_agent_identity(
         .await;
     }
     let old = json!({"agent_id":AGENT,"sample_id":Uuid::new_v4(),"buffered":true,
-        "collected_at":Utc::now()-Duration::minutes(2),"active_endpoint":"https://old.example","endpoint_role":"primary"});
+        "collected_at":Utc::now()-Duration::hours(23),"active_endpoint":"https://old.example","endpoint_role":"primary"});
     agent_request(
         agents,
         machine_request(AGENT, key_a, legacy, legacy, &nonce(), &old),
         StatusCode::NO_CONTENT,
+    )
+    .await;
+    agent_request(
+        agents,
+        machine_request(AGENT, key_a, legacy, legacy, &nonce(), &old),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    let mut expired = old.clone();
+    expired["collected_at"] = json!(Utc::now() - Duration::hours(25));
+    agent_request(
+        agents,
+        machine_request(AGENT, key_a, legacy, legacy, &nonce(), &expired),
+        StatusCode::BAD_REQUEST,
     )
     .await;
     let counts:(i64,i64,String)=sqlx::query_as("SELECT
@@ -387,7 +401,9 @@ async fn check_agent_identity(
     let listed = inventory["agents"].as_array().unwrap();
     assert!(listed.iter().any(|row| row["agent_id"] == AGENT
         && row["server_id"] == west_server.to_string()
-        && row["endpoint_role"] == "secondary"));
+        && row["endpoint_role"] == "secondary"
+        && row["queue_depth"] == 8640
+        && row["last_sync_at"].is_string()));
     assert!(listed
         .iter()
         .all(|row| row["agent_id"] != hq_agent && row.get("hmac_key").is_none()));

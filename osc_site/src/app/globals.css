@@ -132,3 +132,15 @@
   .header, .content { padding-inline: 14px; }
   .company-trigger { max-width: 45vw; }
 }
+
+.telemetry-dashboard .agent-endpoint { padding-block: 12px; }
+.telemetry-dashboard .agent-panel {
+  padding: clamp(16px, 2vw, 24px);
+  margin-block: 16px;
+}
+.telemetry-dashboard .agent-notice {
+  margin-block: 16px;
+  justify-content: center;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
